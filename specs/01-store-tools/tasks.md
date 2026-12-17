@@ -5,7 +5,7 @@
 > Each task takes 30 minutes or less. Write tests before code. Tick [x] only when the check passes.
 
 - [x] 1 (R1 to R18): Write all tests from the test plan | Files: tests/test_store.py | Done when: the tests run and fail (the code does not exist yet)
-- [ ] 2 (R5): Build mask_pii | Files: copilot/safety.py | Done when: the R5 tests pass
+- [x] 2 (R5): Build mask_pii | Files: copilot/safety.py | Done when: the R5 tests pass
 - [ ] 3 (R1 to R4, R18): Build normalize_order_id, mask_phone, Store loading and get_order | Files: copilot/store.py | Done when: the R1 to R4 tests pass
 - [ ] 4 (R6): Build find_products | Files: copilot/store.py | Done when: the R6 tests pass
 - [ ] 5 (R7 to R13): Build check_refund | Files: copilot/store.py | Done when: the R7 to R13 tests pass
