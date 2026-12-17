@@ -79,6 +79,7 @@ class Store:
 
     def __init__(self, data_dir: str | Path = "data", today: str | None = None) -> None:
         folder = _resolve_data_dir(data_dir)
+        self.data_dir: Path = folder
         orders = json.loads((folder / "orders.json").read_text(encoding="utf-8"))
         products = json.loads((folder / "products.json").read_text(encoding="utf-8"))
         self.today: str = today or store_today()
