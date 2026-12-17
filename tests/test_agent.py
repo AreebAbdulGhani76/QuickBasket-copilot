@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.types import Command
 
 from copilot import cli
 from copilot.agent import TOOL_NAMES, build_agent
@@ -93,10 +94,14 @@ def test_R24e_check_refund_pays_nothing(store: Store, log_path: Path) -> None:
 
 
 def test_R24f_issue_refund_pays(store: Store, log_path: Path) -> None:
+    # Changed in Feature 3: G8 makes issue_refund wait for staff, so the test approves first.
     model = FakeChatModel(
         responses=[tool_call("issue_refund", order_id="QB-1003", sku="E-401", reason="damaged"), "Done."]
     )
-    run(build_agent(model, store, log_path=str(log_path)), "Refund the kettle")
+    agent = build_agent(model, store, log_path=str(log_path))
+    run(agent, "Refund the kettle")
+    assert store.list_refunds() == []  # waiting for staff
+    agent.invoke(Command(resume={"decisions": [{"type": "approve"}]}), {"configurable": {"thread_id": "t-1"}})
     assert store.list_refunds()[0]["refund_id"] == "RF-0001"
     assert store.list_refunds()[0]["amount"] == 6500
 
