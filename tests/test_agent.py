@@ -7,6 +7,7 @@ They use the fake model only: no network, no .env.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -198,4 +199,6 @@ def test_R29a_no_model_or_key_in_code() -> None:
         assert "init_chat_model" not in source, name
         assert "ChatGoogleGenerativeAI" not in source, name
         assert "gemini-" not in source.lower(), name
-        assert "AIza" not in source, name
+        # A real Google key is "AIza" + 35 more characters. (logs.py may name the
+        # "AIza" prefix in the pattern that hides keys: that is not a key.)
+        assert not re.search(r"AIza[0-9A-Za-z_\-]{35}", source), name
