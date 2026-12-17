@@ -10,5 +10,5 @@
 - [x] 4 (G5, G7, G8, G9): Add the security rules to the prompt and the full middleware list | Files: copilot/agent.py | Done when: the G3 to G7, G9 and G10 tests pass
 - [x] 5 (G8, L6): Ask staff in the chat, log the decision, resume | Files: copilot/cli.py | Done when: the G8 tests pass
 - [x] 6 (G11, G12): Write the eval runner | Files: evals/__init__.py, evals/run_evals.py | Done when: it runs and writes evals/results.md
-- [ ] 7: Try the attacks, three strikes and two refunds by hand; run the evals | Files: evals/results.md | Done when: first tool at least 9/12 and attacks 10/10
-- [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
+- [x] 7: Try the attacks, three strikes and two refunds by hand; run the evals | Files: evals/results.md | Done when: first tool at least 9/12 and attacks 10/10
+- [x] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
