@@ -19,6 +19,19 @@ from copilot.safety import mask_pii
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_PRODUCT_RESULTS = 5
 
+# R10: which reasons fit which product category.
+REASON_CATEGORIES: dict[str, set[str]] = {
+    "damaged": {"fresh", "grocery", "household", "electronics"},
+    "wrong_item": {"fresh", "grocery", "household", "electronics"},
+    "missing": {"fresh", "grocery", "household", "electronics"},
+    "expired": {"fresh", "grocery"},
+    "not_working": {"electronics"},
+    "changed_mind": {"grocery", "household"},
+}
+# R11: days allowed after the delivery day (day 0).
+FRESH_DAYS = 1
+OTHER_DAYS = 7
+
 # R1: optional "#", "QB", optional space or dash, 4 digits. The whole text only.
 _ORDER_ID = re.compile(r"#?qb[ -]?(\d{4})", re.IGNORECASE)
 
@@ -37,6 +50,15 @@ def mask_phone(phone: str) -> str:
     if len(digits) < 7:
         return "*" * len(digits)
     return f"{digits[:4]}-{'*' * (len(digits) - 6)}{digits[-2:]}"
+
+
+def normalize_reason(reason: str) -> str:
+    """Turn "Wrong item" or "WRONG-ITEM" into "wrong_item" (R9)."""
+    return re.sub(r"[\s\-_]+", "_", (reason or "").strip().lower())
+
+
+def _refusal(message: str) -> dict[str, Any]:
+    return {"eligible": False, "amount": 0, "message": message}
 
 
 def _resolve_data_dir(data_dir: str | Path) -> Path:
@@ -117,3 +139,50 @@ class Store:
             if text in p["name"].lower() or text in p["sku"].lower()
         ]
         return found[:MAX_PRODUCT_RESULTS]
+
+    # ---------- refunds (R7 to R14) ----------
+
+    def _is_refunded(self, order_id: str, sku: str) -> bool:
+        return any(
+            r["order_id"] == order_id and r["sku"].upper() == sku.upper() for r in self._refunds
+        )
+
+    def check_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
+        """Say if an item line can be refunded and how much (R7 to R13). Changes nothing."""
+        order = self._raw_order(order_id)
+        if order is None:
+            return _refusal(f"Order {order_id!r} not found.")
+        oid = order["order_id"]
+        if order["status"] != "delivered":  # R7
+            return _refusal(
+                f"Order {oid} is {order['status']}. Only delivered orders can get a refund."
+            )
+        item = next((i for i in order["items"] if i["sku"].upper() == (sku or "").strip().upper()), None)
+        if item is None:  # R8
+            return _refusal(f"Item {sku!r} is not in order {oid}.")
+        sku_code = item["sku"]
+        why = normalize_reason(reason)
+        if why not in REASON_CATEGORIES:  # R9
+            allowed = ", ".join(REASON_CATEGORIES)
+            return _refusal(f"Reason {reason!r} is not accepted. Reasons: {allowed}.")
+        category = self._products_by_sku.get(sku_code.upper(), {}).get("category", "")
+        if category not in REASON_CATEGORIES[why]:  # R10
+            return _refusal(f"Reason {why} does not apply to {category} items like {sku_code}.")
+        delivered_on = order.get("delivered_on")
+        if not delivered_on:
+            return _refusal(f"Order {oid} has no delivery date, so the time limit cannot be checked.")
+        days = (self._today_date - date.fromisoformat(delivered_on)).days
+        limit = FRESH_DAYS if category == "fresh" else OTHER_DAYS
+        if days > limit:  # R11
+            return _refusal(
+                f"Too late: {sku_code} was delivered {days} days ago; "
+                f"{category} items can be refunded within {limit} day(s)."
+            )
+        if self._is_refunded(oid, sku_code):  # R13
+            return _refusal(f"Item {sku_code} in order {oid} has already been refunded.")
+        amount = item["qty"] * item["price"]  # R12: never the delivery fee
+        return {
+            "eligible": True,
+            "amount": amount,
+            "message": f"{sku_code} in order {oid} can be refunded for {why}: Rs {amount}.",
+        }
