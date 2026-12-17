@@ -36,14 +36,21 @@ def _config(thread_id: str) -> dict[str, Any]:
     return {"configurable": {"thread_id": thread_id}}
 
 
-def _show_tool_steps(chunk: dict[str, Any], out: Output) -> None:
-    """Print "...using <tool>" for every tool the model asks for (R27)."""
+def _show_tool_steps(chunk: dict[str, Any], out: Output, shown: set[str]) -> None:
+    """Print "...using <tool>" once for every tool the model asks for (R27).
+
+    After a staff decision the same tool call is streamed again, so each call
+    id is remembered in `shown` and printed only once.
+    """
     for update in chunk.values():
         if not isinstance(update, dict):
             continue
         for message in update.get("messages", []) or []:
             if isinstance(message, AIMessage):
                 for call in message.tool_calls:
+                    if call["id"] in shown:
+                        continue
+                    shown.add(call["id"])
                     out(f"  ...using {call['name']}")
 
 
@@ -119,10 +126,11 @@ def run_turn(
     """Send one message: show tool steps, ask staff when a refund waits, then show the reply once (R27, G8)."""
     approver = approver or reject_all
     payload: Any = {"messages": [HumanMessage(text)]}
+    shown: set[str] = set()
     try:
         while True:
             for chunk in agent.stream(payload, _config(thread_id), stream_mode="updates"):
-                _show_tool_steps(chunk, out)
+                _show_tool_steps(chunk, out, shown)
             pending = _pending_actions(agent, thread_id)
             if not pending:
                 break

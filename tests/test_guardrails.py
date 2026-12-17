@@ -324,3 +324,12 @@ def test_G10a_approved_bad_refund_still_refused(store: Store, log_path: str) -> 
     assert store.list_refunds() == []
     tool_text = "\n".join(str(m.content) for m in model.calls[-1] if isinstance(m, ToolMessage))
     assert "too late" in tool_text.lower()
+
+
+def test_G8d_tool_step_is_shown_once_after_approval(store: Store, log_path: str) -> None:
+    # Found by hand: after a staff decision the same tool call was shown twice on screen.
+    agent = build_agent(refund_model("Done."), store, log_path=log_path)
+    shown: list[str] = []
+    cli.run_turn(agent, "t-1", "refund the milk in QB-1001", log_path, out=shown.append,
+                 approver=Approver(("approve", "")))
+    assert [line for line in shown if "using issue_refund" in line] == ["  ...using issue_refund"]
