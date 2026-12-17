@@ -13,10 +13,13 @@ import uuid
 from typing import Any, Callable
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
 
 from copilot.logs import DEFAULT_LOG_PATH, format_last_lines, log_event, summarize_logs
 
 Output = Callable[[str], None]
+Decision = tuple[str, str]  # ("approve", "") or ("reject", reason)
+Approver = Callable[[dict[str, Any]], Decision]
 
 SORRY_REPLY = (
     "Sorry, something went wrong on our side. Please try again in a minute, "
@@ -33,14 +36,21 @@ def _config(thread_id: str) -> dict[str, Any]:
     return {"configurable": {"thread_id": thread_id}}
 
 
-def _show_tool_steps(chunk: dict[str, Any], out: Output) -> None:
-    """Print "...using <tool>" for every tool the model asks for (R27)."""
+def _show_tool_steps(chunk: dict[str, Any], out: Output, shown: set[str]) -> None:
+    """Print "...using <tool>" once for every tool the model asks for (R27).
+
+    After a staff decision the same tool call is streamed again, so each call
+    id is remembered in `shown` and printed only once.
+    """
     for update in chunk.values():
         if not isinstance(update, dict):
             continue
         for message in update.get("messages", []) or []:
             if isinstance(message, AIMessage):
                 for call in message.tool_calls:
+                    if call["id"] in shown:
+                        continue
+                    shown.add(call["id"])
                     out(f"  ...using {call['name']}")
 
 
@@ -50,13 +60,86 @@ def _final_reply(agent: Any, thread_id: str) -> str:
     return last.text if isinstance(last, AIMessage) else ""
 
 
-def run_turn(agent: Any, thread_id: str, text: str, log_path: str, out: Output = print) -> str:
-    """Send one message: show tool steps while it works, then the reply once, at the end (R27)."""
+def reject_all(action: dict[str, Any]) -> Decision:
+    """The safe default when nobody can decide: never pay."""
+    return ("reject", "No staff member approved this refund.")
+
+
+def staff_approver(store: Any = None, read: Callable[[str], str] = input, out: Output = print) -> Approver:
+    """Ask the staff member in the terminal to approve or reject a refund (G8)."""
+
+    def ask(action: dict[str, Any]) -> Decision:
+        args = action.get("args", {})
+        amount = ""
+        if store is not None and action.get("name") == "issue_refund":
+            check = store.check_refund(args.get("order_id", ""), args.get("sku", ""), args.get("reason", ""))
+            amount = f", amount Rs {check['amount']}" if check["eligible"] else f" (store says: {check['message']})"
+        out(
+            f"  [approval needed] {action.get('name')}: order {args.get('order_id')}, "
+            f"item {args.get('sku')}, reason {args.get('reason')}{amount}"
+        )
+        while True:
+            answer = read("  approve or reject? ").strip().lower()
+            if answer in ("approve", "a", "yes", "y"):
+                return ("approve", "")
+            if answer in ("reject", "r", "no", "n"):
+                reason = read("  reason? ").strip() or "Not approved by staff."
+                return ("reject", reason)
+            out("  Please type approve or reject.")
+
+    return ask
+
+
+def _pending_actions(agent: Any, thread_id: str) -> list[Any]:
+    """The approval pauses waiting in this chat (HumanInTheLoopMiddleware interrupts)."""
+    return list(agent.get_state(_config(thread_id)).interrupts)
+
+
+def _decide(interrupt: Any, approver: Approver, thread_id: str, log_path: str) -> dict[str, Any]:
+    """Ask for a decision on every action in one pause, and log each one (L6)."""
+    decisions = []
+    for action in interrupt.value.get("action_requests", []):
+        decision, reason = approver(action)
+        log_event(
+            log_path,
+            "approval",
+            thread_id=thread_id,
+            tool=action.get("name"),
+            decision=decision,
+            reason=reason,
+        )
+        if decision == "approve":
+            decisions.append({"type": "approve"})
+        else:
+            decisions.append({"type": "reject", "message": reason})
+    return {"decisions": decisions}
+
+
+def run_turn(
+    agent: Any,
+    thread_id: str,
+    text: str,
+    log_path: str,
+    out: Output = print,
+    approver: Approver | None = None,
+) -> str:
+    """Send one message: show tool steps, ask staff when a refund waits, then show the reply once (R27, G8)."""
+    approver = approver or reject_all
+    payload: Any = {"messages": [HumanMessage(text)]}
+    shown: set[str] = set()
     try:
-        for chunk in agent.stream(
-            {"messages": [HumanMessage(text)]}, _config(thread_id), stream_mode="updates"
-        ):
-            _show_tool_steps(chunk, out)
+        while True:
+            for chunk in agent.stream(payload, _config(thread_id), stream_mode="updates"):
+                _show_tool_steps(chunk, out, shown)
+            pending = _pending_actions(agent, thread_id)
+            if not pending:
+                break
+            if len(pending) == 1:
+                payload = Command(resume=_decide(pending[0], approver, thread_id, log_path))
+            else:
+                payload = Command(
+                    resume={i.id: _decide(i, approver, thread_id, log_path) for i in pending}
+                )
         reply = _final_reply(agent, thread_id)
     except Exception as error:  # a model error (like 429) never crashes the chat
         log_event(
@@ -77,8 +160,10 @@ def chat_loop(
     log_path: str,
     read: Callable[[str], str] = input,
     out: Output = print,
+    store: Any = None,
 ) -> None:
-    """The staff chat: 'new' starts a new chat, 'exit' ends (R26, R27)."""
+    """The staff chat: 'new' starts a new chat, 'exit' ends; refunds wait for staff (R26, R27, G8)."""
+    approver = staff_approver(store, read, out)
     thread_id = new_thread_id()
     out("QuickBasket copilot. Type 'new' for a new chat, 'exit' to stop.")
     out(f"[chat {thread_id[:8]}]")
@@ -95,7 +180,7 @@ def chat_loop(
             thread_id = new_thread_id()
             out(f"[chat {thread_id[:8]}]")
             continue
-        run_turn(agent, thread_id, text, log_path, out)
+        run_turn(agent, thread_id, text, log_path, out, approver)
     out("Bye.")
 
 
@@ -130,8 +215,9 @@ def main(argv: list[str] | None = None) -> None:
     from copilot.config import get_model
     from copilot.store import Store
 
-    agent = build_agent(get_model(), Store(), log_path=DEFAULT_LOG_PATH)
-    chat_loop(agent, DEFAULT_LOG_PATH)
+    store = Store()
+    agent = build_agent(get_model(), store, log_path=DEFAULT_LOG_PATH)
+    chat_loop(agent, DEFAULT_LOG_PATH, store=store)
 
 
 if __name__ == "__main__":
