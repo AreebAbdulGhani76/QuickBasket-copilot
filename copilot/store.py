@@ -17,6 +17,7 @@ from copilot.config import store_today
 from copilot.safety import mask_pii
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MAX_PRODUCT_RESULTS = 5
 
 # R1: optional "#", "QB", optional space or dash, 4 digits. The whole text only.
 _ORDER_ID = re.compile(r"#?qb[ -]?(\d{4})", re.IGNORECASE)
@@ -96,3 +97,23 @@ class Store:
             "delivery_fee": order["delivery_fee"],
             "total": order["total"],
         }
+
+    # ---------- products (R6) ----------
+
+    def find_products(self, query: str) -> list[dict[str, Any]]:
+        """Find up to 5 products whose name or SKU contains the query, any capitals (R6)."""
+        text = (query or "").strip().lower()
+        if not text:
+            return []
+        found = [
+            {
+                "sku": p["sku"],
+                "name": p["name"],
+                "category": p["category"],
+                "price": p["price"],
+                "in_stock": p["in_stock"],
+            }
+            for p in self._products
+            if text in p["name"].lower() or text in p["sku"].lower()
+        ]
+        return found[:MAX_PRODUCT_RESULTS]
