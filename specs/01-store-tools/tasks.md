@@ -11,5 +11,5 @@
 - [x] 5 (R7 to R13): Build check_refund | Files: copilot/store.py | Done when: the R7 to R13 tests pass
 - [x] 6 (R14): Build issue_refund and list_refunds | Files: copilot/store.py | Done when: the R14 tests pass
 - [x] 7 (R15 to R18): Build create_ticket and list_tickets | Files: copilot/store.py | Done when: the R15 to R18 tests pass
-- [ ] 8: Write the try-by-hand script and compare with the assignment's expected results | Files: scripts/try_store.py | Done when: all 6 results match
-- [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
+- [x] 8: Write the try-by-hand script and compare with the assignment's expected results | Files: scripts/try_store.py | Done when: all 6 results match
+- [x] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
