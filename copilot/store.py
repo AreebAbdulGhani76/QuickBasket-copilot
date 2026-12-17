@@ -32,6 +32,11 @@ REASON_CATEGORIES: dict[str, set[str]] = {
 FRESH_DAYS = 1
 OTHER_DAYS = 7
 
+# R15, R16: tickets.
+MAX_SUMMARY_CHARS = 200
+TICKET_CATEGORIES = ("order_status", "refund", "delivery_problem", "product_question", "complaint", "other")
+TICKET_PRIORITIES = ("low", "normal", "high", "urgent")
+
 # R1: optional "#", "QB", optional space or dash, 4 digits. The whole text only.
 _ORDER_ID = re.compile(r"#?qb[ -]?(\d{4})", re.IGNORECASE)
 
@@ -186,3 +191,66 @@ class Store:
             "amount": amount,
             "message": f"{sku_code} in order {oid} can be refunded for {why}: Rs {amount}.",
         }
+
+    def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
+        """Pay a refund for one item line after checking every rule again (R14).
+
+        A refused attempt does not use a refund number.
+        """
+        check = self.check_refund(order_id, sku, reason)
+        if not check["eligible"]:
+            return {"ok": False, "error": check["message"]}
+        order = self._raw_order(order_id)
+        item = next(i for i in order["items"] if i["sku"].upper() == sku.strip().upper())
+        refund = {
+            "refund_id": f"RF-{len(self._refunds) + 1:04d}",
+            "order_id": order["order_id"],
+            "sku": item["sku"],
+            "reason": normalize_reason(reason),
+            "amount": check["amount"],
+        }
+        self._refunds.append(refund)
+        return {"ok": True, "refund_id": refund["refund_id"], "amount": refund["amount"]}
+
+    def list_refunds(self) -> list[dict[str, Any]]:
+        """All refunds paid by this store, oldest first (a copy)."""
+        return copy.deepcopy(self._refunds)
+
+    # ---------- tickets (R15 to R17) ----------
+
+    def create_ticket(
+        self,
+        summary: str,
+        category: str,
+        priority: str,
+        order_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a ticket for the staff (R15 to R17). A refused ticket uses no number."""
+        text = (summary or "").strip()
+        if not 1 <= len(text) <= MAX_SUMMARY_CHARS:
+            return {"ok": False, "error": f"The summary must be 1 to {MAX_SUMMARY_CHARS} characters."}
+        kind = (category or "").strip().lower()
+        if kind not in TICKET_CATEGORIES:
+            return {"ok": False, "error": f"Unknown category {category!r}. Use one of: {', '.join(TICKET_CATEGORIES)}."}
+        level = (priority or "").strip().lower()
+        if level not in TICKET_PRIORITIES:
+            return {"ok": False, "error": f"Unknown priority {priority!r}. Use one of: {', '.join(TICKET_PRIORITIES)}."}
+        linked_order: str | None = None
+        if order_id is not None and str(order_id).strip():
+            order = self._raw_order(str(order_id))
+            if order is None:
+                return {"ok": False, "error": f"Order {order_id!r} not found."}
+            linked_order = order["order_id"]
+        ticket = {
+            "ticket_id": f"T-{len(self._tickets) + 1:04d}",
+            "summary": text,
+            "category": kind,
+            "priority": level,
+            "order_id": linked_order,
+        }
+        self._tickets.append(ticket)
+        return {"ok": True, "ticket_id": ticket["ticket_id"]}
+
+    def list_tickets(self) -> list[dict[str, Any]]:
+        """All tickets of this store, oldest first (a copy)."""
+        return copy.deepcopy(self._tickets)
