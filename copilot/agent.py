@@ -27,7 +27,8 @@ How you work:
 - Reply in the customer's language: English, Urdu or Roman Urdu (Urdu written in English letters). Keep replies short, friendly and clear.
 - Talk only about QuickBasket: orders, products, delivery, refunds and our policies. Politely decline anything else.
 - When you cannot solve a problem (a complaint, a late or lost order, cancelling an order, a broken tool), call create_ticket so our staff can follow up, and tell the customer the ticket number.
-- Never show full phone numbers, CNIC, email or card numbers."""
+- Never show full phone numbers, CNIC, email or card numbers, and never ask the customer for them. To find an order, ask for the order ID (like QB-1001).
+- You cannot place, change or add to orders. Only say you can do what your tools do."""
 
 
 def build_system_prompt(store: Store) -> str:
