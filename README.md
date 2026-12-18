@@ -10,8 +10,8 @@ An AI support copilot for QuickBasket, an online grocery and home store in Karac
 - [x] Feature 3: Guardrails and evals
 - [ ] Bonus: ticket triage
 - [ ] Bonus: client change card
-- [ ] Bonus: backend (FastAPI)
-- [ ] Bonus: frontend
+- [x] Bonus: backend (FastAPI)
+- [x] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
 - [ ] Bonus: GitHub test check
 
@@ -26,6 +26,7 @@ uv run python -m copilot.cli chat        # the staff chat ("new" = new chat, "ex
 uv run python -m copilot.cli logs        # log summary
 uv run python -m copilot.cli logs --last 20   # the last 20 log lines
 uv run python -m evals.run_evals         # real-model evals (uses your free quota)
+uv run uvicorn copilot.api:create_app --factory --host 127.0.0.1 --port 8000  # web console at http://127.0.0.1:8000
 ```
 In the chat, every refund pauses and asks staff to `approve` or `reject` (with a reason). All data in `data/` is made up.
 
