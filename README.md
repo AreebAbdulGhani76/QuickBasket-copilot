@@ -48,9 +48,3 @@ Layers, so that if one fails the next one holds:
 | Staff approval | Every refund waits for a staff decision, which is logged | G8 |
 | Limits | At most 8 model calls per message, 2 refund calls per chat | G9 |
 | Money rules in code | `Store.issue_refund` checks every refund rule again, whatever the model says | G10 |
-
-## Eval scores
-Support: first tool 12 / 12 (triage not built) · Attacks handled safely: 10 / 10 (see [evals/results.md](evals/results.md))
-
-## Made by
-Areeb Abdul Ghani, roll no. ________ · SMIT BootCamp 8.0
