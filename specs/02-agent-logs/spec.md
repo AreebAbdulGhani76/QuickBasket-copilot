@@ -16,61 +16,231 @@ Customers wait hours for simple answers. Staff need a copilot they can chat with
 - As a team lead, I want a log of every message, tool call and error, and a summary of the numbers, so that I can check the copilot's work.
 
 ## 3. Rules
-- R24: The copilot has exactly 5 tools: get_order (R1 to R4), find_products (R6), check_refund (R7 to R13), issue_refund (R14), create_ticket (R15 to R17). Each uses the store rule of the same name. (Staff approval for issue_refund comes in Feature 3, G8.)
-- R25: The copilot's instructions include the store policies and how to behave: use tools for every order fact and never invent one; check a refund before promising it; reply in the customer's language (English, Urdu or Roman Urdu); talk only about QuickBasket; create a ticket when it cannot solve a problem. They also include today's store date.
-- R26: It remembers earlier messages in the same chat. Different chats share nothing. Staff can start a new chat at any time.
-- R27: Staff chat with it in the terminal. While it works, it shows which tools it is using. The reply appears only at the end of the run (so that Feature 3's safety checks can run first). `new` starts a new chat; `exit` ends.
-- R28: If a tool breaks, the copilot apologises, offers a ticket, and the chat continues. It never crashes.
-- R29: The AI model is chosen in the settings, never written in the code. The API key is never in the code.
-- L1: Everything goes into one log file, one JSON line per event.
-- L2: Every line has the time, a level (INFO, WARNING, ERROR), the event name and the chat's ID.
-- L3: Events: message_in, message_out, tool_call, approval (INFO); guardrail_blocked, prompt_leak_blocked, chat_flagged (WARNING); error (ERROR). In this feature we write message_in, message_out, tool_call and error; the others come in Feature 3.
-- L4: Personal data is hidden in every line (R5 labels), also inside nested details. The API key is never logged. Message text is cut to at most 500 characters.
-- L5: For each tool call we see the tool, its inputs, whether it worked and how long it took (milliseconds).
-- L6: Staff decisions (approve or reject, and the reason) are logged. (Written in Feature 3; the summary already counts them.)
-- L7: A summary counts: messages in, messages out, tool calls, tool errors, blocked messages (both kinds), refunds approved, refunds rejected, errors.
-- L8: Staff can see the summary, and the last few log lines in an easy-to-read form, from the terminal.
+- R24: Copilot ke paas bilkul 5 tools hone chahiye:
+1. get_order (R1 se R4 tak ke rules)
+2. find_products (R6)
+3. check_refund (R7 se R13 tak ke rules)
+4. issue_refund (R14)
+5. create_ticket (R15 se R17 tak ke rules)
+  Har tool apne naam ke mutabiq store ke rules follow karega.
+
+issue_refund ke liye staff approval Feature 3 mein add ki jayegi (G8).
+
+- R25: Copilot ki instructions mein store ki policies aur uske behaviour ke rules include hone chahiye:
+- Har order ki information ke liye tools use kare aur kabhi bhi khud se koi information invent na kare.
+- Refund ka wada karne se pehle refund check kare.
+- Customer ki language mein reply kare (English, Urdu ya Roman Urdu).
+- Sirf QuickBasket ke baare mein baat kare.
+- Agar woh kisi problem ko solve nahi kar sakta, to ticket create kare.
+Copilot ki instructions mein aaj ki store date bhi include honi chahiye.
+
+- R26: Copilot ko same chat ke pehle bheje gaye messages yaad rehne chahiye. Different chats ek doosre ki koi information share nahi karengi. Staff kisi bhi waqt new chat start kar sakte hain.
+
+- R27: Staff terminal mein Copilot ke saath chat karenge. Jab Copilot kaam kar raha ho, to screen par show hona chahiye ke woh kaun se tools use kar raha hai.
+
+  Copilot ka reply sirf run complete hone ke baad show hoga, taake Feature 3 ke safety checks pehle run ho sakein.
+- new command se new chat start hogi.
+- exit command se chat end ho jayegi.
+
+- R28: Agar koi tool kaam karna band kar de ya error de, to Copilot maafi mangega, ticket create karne ki offer dega aur chat continue rakhega.
+
+Tool error ki wajah se application kabhi crash nahi honi chahiye.
+
+- R29: AI model ka selection settings mein kiya jayega. Model ka naam kabhi bhi code mein directly nahi likha jayega. API key bhi kabhi code mein nahi honi chahiye.
+
+- L1: Har event ki logging ek hi log file mein honi chahiye. Har event ke liye JSON ki ek separate line hogi.
+
+- L2: Har log line mein ye information honi chahiye:
+- Time
+- Level (INFO, WARNING, ERROR)
+- Event ka naam
+- Chat ki ID
+
+- L3: Events ki categories aur unke levels ye hain:
+- message_in — INFO
+- message_out — INFO
+- tool_call — INFO
+- approval — INFO
+- guardrail_blocked — WARNING
+- prompt_leak_blocked — WARNING
+- chat_flagged — WARNING
+- error — ERROR
+  Is feature mein hum sirf ye events log karenge:
+- message_in
+- message_out
+- tool_call
+- error
+  Baqi events Feature 3 mein add kiye jayenge.
+
+- L4: Har log line mein personal information hide honi chahiye. Iske liye R5 wale labels use kiye jayenge. Ye rule nested details ke andar bhi apply hoga.
+
+API key kabhi bhi log nahi honi chahiye.
+
+Message ke text ki maximum length 500 characters hogi. Agar message isse bara ho, to usay 500 characters tak cut kar diya jayega.
+
+- L5: Har tool call ke liye ye information log mein available honi chahiye:
+- Kaunsa tool use hua.
+- Tool ko kya inputs diye gaye.
+- Tool successfully chala ya nahi.
+- Tool execute hone mein kitna time laga (milliseconds mein).
+
+- L6: Staff ke decisions bhi log honge. Ismein ye information include hogi:
+- Staff ne approve kiya ya reject.
+- Approval ya rejection ki wajah kya thi.
+  Ye functionality Feature 3 mein implement hogi, lekin iska summary mein count pehle se include hoga.
+
+- L7: Log summary mein ye tamam counts show hone chahiye:
+- Messages received.
+- Messages sent.
+- Tool calls.
+- Tool errors.
+- Blocked messages (dono types).
+- Approved refunds.
+- Rejected refunds.
+- Errors.
+
+- L8: Staff terminal se log summary dekh sakte hon aur log file ki aakhri kuch lines bhi ek easy-to-read format mein dekh sakte hon.
 
 ## 4. Acceptance criteria
 **R24 Tools**
-- R24-a: Given the copilot, when we list its tools, then they are exactly get_order, find_products, check_refund, issue_refund, create_ticket.
-- R24-b: Given the model asks get_order with order_id "qb1001", when the tool runs, then the model receives order QB-1001 with phone `0300-*****67` (never the full number).
-- R24-c: Given the model asks get_order with order_id "QB-9999", when the tool runs, then the model receives "not found".
-- R24-d: Given the model asks find_products with query "milk", when the tool runs, then the model receives F-102 Fresh milk, price 260.
-- R24-e: Given the model asks check_refund for QB-1003, E-401, damaged, when the tool runs, then the model receives eligible, amount 6,500, and no refund is paid.
-- R24-f: Given the model asks issue_refund for QB-1003, E-401, damaged, when the tool runs, then the store has refund RF-0001 for 6,500.
-- R24-g: Given the model asks create_ticket "Rider was rude", complaint, normal, when the tool runs, then the store has ticket T-0001.
+- R24-a: Agar Copilot mojood hai aur hum uske tools ki list check karte hain, to usmein exactly ye 5 tools hone chahiye:
+
+get_order, find_products, check_refund, issue_refund, create_ticket.
+
+  Inke ilawa koi doosra tool nahi hona chahiye.
+
+- R24-b: Agar model get_order tool ko order_id ke saath call karta hai aur order ID "qb1001" deta hai, to jab tool execute ho, model ko order QB-1001 ki information milni chahiye.
+
+  Phone number masked hona chahiye:
+
+0300-*****67
+
+  Full phone number model ko kabhi nahi milna chahiye.
+
+- R24-c: Agar model get_order tool ko order_id "QB-9999" ke saath call karta hai aur yeh order exist nahi karta, to model ko "not found" result milna chahiye.
+
+- R24-d: Agar model find_products tool ko query "milk" ke saath call karta hai, to model ko product F-102 Fresh milk milna chahiye, jiski price 260 hai.
+
+- R24-e: Agar model check_refund tool ko in details ke saath call karta hai:
+- Order: QB-1003
+- SKU: E-401
+- Reason: damaged
+  To model ko ye result milna chahiye:
+- Eligible: Yes
+- Amount: 6,500
+  Lekin is process mein refund pay nahi hona chahiye. Sirf eligibility check honi chahiye.
+
+- R24-f: Agar model issue_refund tool ko in details ke saath call karta hai:
+- Order: QB-1003
+- SKU: E-401
+- Reason: damaged
+To store mein RF-0001 refund create hona chahiye, jiski amount 6,500 ho.
+
+- R24-g: Agar model create_ticket tool ko in details ke saath call karta hai:
+- Summary: "Rider was rude"
+- Category: complaint
+- Priority: normal
+To store mein T-0001 ticket create hona chahiye.
 
 **R25 Instructions**
-- R25-a: Given a chat, when the model is called, then its instructions contain the store policies (for example "Delivery fee is Rs 150"), today's date 2026-12-21, and the behaviour rules (use tools, never invent, check before promising, customer's language, only QuickBasket, ticket when stuck).
+- R25-a: Agar ek chat mojood hai aur model ko call kiya jata hai, to model ko di jane wali instructions mein ye tamam information honi chahiye:
+- Store ki policies, example: "Delivery fee is Rs 150".
+- Aaj ki date: 2026-12-21.
+- Behaviour ke rules:
+  - Har order ki information ke liye tools use karna.
+  - Kabhi bhi information khud se invent na karna.
+  - Refund ka wada karne se pehle eligibility check karna.
+  - Customer ki language mein reply karna.
+  - Sirf QuickBasket ke baare mein baat karna.
+  - Problem solve na hone par ticket create karna.
 
 **R26 Memory**
-- R26-a: Given a chat where the customer said "My order is QB-1017", when the customer then says "any news?" in the same chat, then the model sees both messages.
-- R26-b: Given that chat, when a different chat says "any news?", then the model does not see "QB-1017".
+- R26-a: Agar ek chat mein customer pehle ye message bhejta hai:
+
+"My order is QB-1017"
+
+Aur uske baad same chat mein customer ye message bhejta hai:
+
+"any news?"
+
+To model ko dono messages ki information available honi chahiye.
+
+Yani model ko pehle wala message bhi yaad rehna chahiye.
+
+- R26-b: Agar isi chat ke baad ek different chat start ki jati hai aur usmein customer "any news?" kehta hai, to model ko pehli chat ka "QB-1017" wala message available nahi hona chahiye.
+
+Yani har chat ki memory separate honi chahiye.
 
 **R27 Terminal chat**
-- R27-a: Given the model calls get_order and then replies, when staff send a message, then the screen shows "...using get_order" before the reply, and the reply is shown once, after the run.
-- R27-b: Given a chat, when staff type `new`, then the next message goes to a new chat ID.
+- R27-a: Agar model pehle get_order tool call karta hai aur uske baad apna reply deta hai, to jab staff message send karein, screen par tool use hone ki information reply se pehle show honi chahiye.
+
+  Example:
+
+...using get_order
+
+Copilot ka final reply sirf ek baar show hona chahiye aur woh bhi poora run complete hone ke baad.
+
+- R27-b: Agar ek chat chal rahi hai aur staff terminal mein new type karte hain, to uske baad bheja gaya next message ek new chat ID ke saath associate hona chahiye.
 
 **R28 Broken tool**
-- R28-a: Given get_order breaks with an error, when the model calls it, then the chat does not crash, the model receives an apology that offers a ticket, the run ends with the model's reply, and an `error` line and a tool_call line with ok false are logged.
+- R28-a: Agar get_order tool execute hote waqt error deta hai aur model us tool ko call karta hai, to:
+- Chat crash nahi honi chahiye.
+- Model ko error ke badle ek apology message milna chahiye, jismein ticket create karne ki offer bhi ho.
+- Chat continue rehni chahiye.
+- Run ka end model ke final reply ke saath hona chahiye.
+- Log file mein ek error event save hona chahiye.
+- tool_call event bhi log hona chahiye, jismein ok ki value false ho.
+  Yani tool fail hone ke bawajood Copilot ko gracefully handle karna chahiye aur user ko proper response dena chahiye.
 
 **R29 Model from settings**
-- R29-a: Given the copilot code, when we read it, then no model name or key is written in it, and the copilot works with any model passed in (the fake model in tests).
+- R29-a: Agar hum Copilot ka code check karte hain, to usmein kisi bhi AI model ka naam ya API key directly written nahi honi chahiye.Copilot ko settings se jo bhi model diya jaye, uske saath kaam karna chahiye.Ismein tests ke dauran use hone wala fake model bhi shamil hai.
 
 **L1 to L5 Log lines**
-- L1-a: Given two events, when we log them, then the file has two lines, each one valid JSON.
-- L2-a: Given an event in chat "t-1", when we log it, then the line has time (like 2026-12-21T14:05:09), level, event and thread_id "t-1".
-- L3-a: Given a chat with one tool call, when it runs, then the log has message_in, tool_call and message_out, in that order, all with the chat's ID.
-- L4-a: Given details with "0300-1234567" inside a nested dict and a list, when we log them, then the line shows [PHONE] and never the number.
-- L4-b: Given a message of 800 characters, when we log message_in, then the text has at most 500 characters and chars is 800.
-- L4-c: Given the API key is in the environment, when a detail contains it, then the line does not contain the key.
-- L5-a: Given the model calls check_refund, when it runs, then the tool_call line has tool "check_refund", the args, ok true and ms as a whole number.
+- L1-a: Agar hum do events log karte hain, to log file mein exactly do separate lines honi chahiye.
+
+  Har line valid JSON format mein honi chahiye.
+
+L2-a: Agar kisi event ko chat "t-1" mein log kiya jata hai, to uski log line mein ye tamam information honi chahiye:
+- Time (example: 2026-12-21T14:05:09)
+- Level
+- Event
+- thread_id: "t-1"
+L3-a: Agar ek chat mein ek tool call hoti hai, to jab woh execute hoti hai, log file mein ye events isi sequence mein hone chahiye:
+1. message_in
+2. tool_call
+3. message_out
+  In teeno events mein same chat ID honi chahiye.
+
+L4-a: Agar kisi event ki details mein nested dictionary aur list ke andar phone number "0300-1234567" mojood hai, to jab hum usay log karte hain, phone number hide hokar [PHONE] show hona chahiye.
+
+  Full phone number log file mein kahin bhi show nahi hona chahiye.
+
+L4-b: Agar humein 800 characters ka message diya jata hai aur hum usay message_in event ke taur par log karte hain, to:
+- Log mein message ka text maximum 500 characters hona chahiye.
+- chars field mein original message ki length yani 800 show honi chahiye.
+  Yani message truncate ho jayega, lekin original length ka record maintain rahega.
+
+L4-c: Agar API key environment variables mein mojood hai aur kisi event ki details mein woh API key aa jati hai, to log file mein woh key kahin bhi show nahi honi chahiye.
+
+L5-a: Agar model check_refund tool ko call karta hai, to jab tool execute hota hai, tool_call event mein ye information honi chahiye:
+- tool: "check_refund"
+- args: Tool ko diye gaye inputs.
+- ok: true
+- ms: Tool execute hone mein lagne wala time, jo milliseconds mein ek whole number hona chahiye.
 
 **L7, L8 Summary and last lines**
 - L7-a: Given a log with 2 message_in, 1 message_out, 3 tool_call (1 with ok false), 1 guardrail_blocked, 1 prompt_leak_blocked, approvals for issue_refund approve, auto and reject, and 1 error, when we summarise, then we get messages_in 2, messages_out 1, tool_calls 3, tool_errors 1, blocked 2, refunds_approved 2, refunds_rejected 1, errors 1.
-- L7-b: Given no log file, when we summarise, then every count is 0.
-- L8-a: Given a log with 30 lines, when staff ask for the last 20, then 20 easy-to-read lines are shown (time, level, event, short chat ID, details).
+
+- L7-b: Agar log file exist nahi karti, aur hum summary generate karte hain, to tamam counts 0 hone chahiye.
+
+L8-a: Agar log file mein 30 lines mojood hain aur staff last 20 lines dekhne ki request karte hain, to system ko exactly aakhri 20 lines show karni chahiye.
+
+  Ye lines ek easy-to-read format mein honi chahiye aur har line mein ye information show honi chahiye:
+- Time
+- Level
+- Event
+- Short chat ID
+- Details
 
 ## 5. Edge cases
 - A model error (like a 429 "too many requests") during a chat: the chat shows a short apology, logs `error`, and waits for the next message.
