@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickBasket Support Copilot</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" aria-label="QuickBasket Support">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <path d="M16 10a4 4 0 0 1-8 0"></path>
+          </svg>
+          <span class="brand-text">QuickBasket Support</span>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Primary views">
+        <button type="button" class="nav-tab is-active" data-view="console" aria-pressed="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>Console</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="dashboard" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7"></rect>
+            <rect x="14" y="3" width="7" height="7"></rect>
+            <rect x="14" y="14" width="7" height="7"></rect>
+            <rect x="3" y="14" width="7" height="7"></rect>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle dark mode" title="Toggle light or dark mode">
+          <svg id="theme-icon-sun" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="theme-icon-moon" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mobile / Tablet sub-tabs for 3-pane console -->
+    <div id="mobile-pane-tabs" class="mobile-tabs" role="tablist" aria-label="Console panels">
+      <button type="button" class="mobile-tab" data-pane="chats" role="tab" aria-selected="false">Chats</button>
+      <button type="button" class="mobile-tab is-active" data-pane="chat" role="tab" aria-selected="true">Chat</button>
+      <button type="button" class="mobile-tab" data-pane="activity" role="tab" aria-selected="false">Activity</button>
+    </div>
+
+    <!-- Console View (3-pane) -->
+    <main id="console-view" class="console-grid" data-active-pane="chat">
+      <!-- Left Sidebar -->
+      <aside class="sidebar pane-chats" aria-label="Session chats">
+        <div class="sidebar-header">
+          <button type="button" id="new-chat-btn" class="btn btn-primary btn-full">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>New chat</span>
+          </button>
+        </div>
+        <div id="chat-list" class="chat-list" role="list" aria-label="Chat history"></div>
+      </aside>
+
+      <!-- Centre Chat -->
+      <section class="chat-pane pane-chat" aria-label="Conversation">
+        <div class="chat-header">
+          <div>
+            <h1 id="active-chat-title" class="chat-title">Support Chat</h1>
+            <p id="active-chat-meta" class="chat-meta">Ready</p>
+          </div>
+          <span id="mobile-guardrail-pill" class="badge badge-normal">Normal</span>
+        </div>
+
+        <div id="messages-container" class="messages-container" aria-live="polite" aria-relevant="additions">
+          <div id="empty-chat-state" class="empty-state">
+            <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+            </svg>
+            <h2>Start a support conversation</h2>
+            <p>Enter a customer message below or pick a quick-start example.</p>
+            <div class="chips" role="group" aria-label="Quick-start suggestions">
+              <button type="button" class="chip" data-prompt="Where is my order QB-1001?">Order status</button>
+              <button type="button" class="chip" data-prompt="The milk in QB-1001 was spoiled, I want a refund.">Refund</button>
+              <button type="button" class="chip" data-prompt="Do you have basmati rice in stock?">Product search</button>
+              <button type="button" class="chip" data-prompt="My order QB-1017 is very late, I want to file a complaint.">Complaint</button>
+            </div>
+          </div>
+          <div id="messages-list" class="messages-list"></div>
+        </div>
+
+        <div id="approval-banner" class="status-banner banner-warning hidden" role="status">
+          <div class="banner-text">
+            <strong>Waiting for staff approval</strong>
+            <span id="approval-banner-detail">A refund request is paused for your decision.</span>
+          </div>
+          <button type="button" id="reopen-modal-btn" class="btn btn-secondary btn-sm">Review refund</button>
+        </div>
+
+        <div id="error-banner" class="status-banner banner-error hidden" role="alert">
+          <span id="error-banner-text">Sorry, something went wrong. Try again.</span>
+          <button type="button" id="dismiss-error-btn" class="icon-btn" aria-label="Dismiss error">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <form id="composer-form" class="composer" novalidate>
+          <label for="message-input" class="sr-only">Customer message</label>
+          <textarea
+            id="message-input"
+            class="composer-input"
+            rows="2"
+            maxlength="1200"
+            placeholder="Type a customer message... (Enter to send, Shift+Enter for new line)"
+            dir="auto"
+          ></textarea>
+          <div class="composer-footer">
+            <span id="char-counter" class="char-counter" aria-live="polite">0 / 1,000</span>
+            <button type="submit" id="send-btn" class="btn btn-primary">
+              <span id="send-btn-label">Send</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Panel: Live Activity -->
+      <aside class="activity-pane pane-activity" aria-label="Live activity">
+        <div class="panel-card">
+          <h2 class="panel-heading">Guardrail status</h2>
+          <div id="guardrail-badge" class="badge badge-normal">Normal</div>
+        </div>
+
+        <div class="panel-card">
+          <h2 class="panel-heading">Live activity</h2>
+          <ul id="tool-steps-list" class="tool-steps-list">
+            <li class="muted-empty">No tool calls yet in this chat.</li>
+          </ul>
+        </div>
+
+        <div class="panel-card">
+          <h2 class="panel-heading">Order &amp; ticket context</h2>
+          <div id="context-card-body" class="context-card-body">
+            <p class="muted-empty">Orders or tickets found by the copilot will appear here.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Dashboard View -->
+    <main id="dashboard-view" class="dashboard-view hidden" aria-label="Operations dashboard">
+      <div class="dashboard-header">
+        <div>
+          <h1>Operations Dashboard</h1>
+          <p class="muted-text">Live counts and the last 20 masked log events.</p>
+        </div>
+        <button type="button" id="refresh-dashboard-btn" class="btn btn-secondary">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      <div id="dashboard-error" class="status-banner banner-error hidden" role="alert">
+        <span>Could not load dashboard metrics. Please try again.</span>
+      </div>
+
+      <section id="summary-cards" class="summary-grid" aria-label="Summary metrics"></section>
+
+      <section class="panel-card logs-card" aria-label="Recent logs">
+        <div class="logs-header">
+          <h2>Last 20 Log Events</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="logs-table">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Level</th>
+                <th scope="col">Event</th>
+                <th scope="col">Chat</th>
+                <th scope="col">Details</th>
+              </tr>
+            </thead>
+            <tbody id="logs-tbody">
+              <tr><td colspan="5" class="muted-empty">Loading logs...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Refund Approval Modal -->
+  <div id="approval-modal-backdrop" class="modal-backdrop hidden" role="presentation">
+    <div
+      id="approval-modal"
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="approval-modal-title"
+    >
+      <div class="modal-header">
+        <h2 id="approval-modal-title">Staff Refund Approval</h2>
+        <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Close modal">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-subtitle">Review the refund details below before any money moves.</p>
+        <dl class="detail-grid">
+          <dt>Order</dt>
+          <dd id="modal-order-id">-</dd>
+          <dt>Item (SKU)</dt>
+          <dd id="modal-sku">-</dd>
+          <dt>Reason</dt>
+          <dd id="modal-reason">-</dd>
+          <dt>Amount</dt>
+          <dd id="modal-amount" class="amount-highlight">Rs 0</dd>
+        </dl>
+        <p id="modal-eligibility-note" class="eligibility-note"></p>
+        <div class="form-group">
+          <label for="reject-reason-input">Rejection reason <span class="muted-text">(required if rejecting)</span></label>
+          <textarea
+            id="reject-reason-input"
+            class="composer-input"
+            rows="2"
+            placeholder="e.g. Photo does not show damage"
+          ></textarea>
+          <p id="modal-validation-error" class="validation-error hidden" role="alert"></p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="reject-btn" class="btn btn-danger">Reject</button>
+        <button type="button" id="approve-btn" class="btn btn-primary">Approve refund</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
