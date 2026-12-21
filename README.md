@@ -25,7 +25,7 @@ uv run python -m copilot.config          # checks the key and model with one rea
 uv run python -m copilot.cli chat        # the staff chat ("new" = new chat, "exit" = stop)
 uv run python -m copilot.cli logs        # log summary
 uv run python -m copilot.cli logs --last 20   # the last 20 log lines
-uv run python -m evals.run_evals         # real-model evals (uses your free quota)
+uv run python -m evals.run_evals         # real-model evals
 ```
 In the chat, every refund pauses and asks staff to `approve` or `reject` (with a reason). All data in `data/` is made up.
 
