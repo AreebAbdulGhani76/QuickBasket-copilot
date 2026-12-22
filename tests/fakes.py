@@ -16,10 +16,13 @@ For the triage bonus, `with_structured_output` returns the objects scripted in
 
 from __future__ import annotations
 
+import math
 import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -122,3 +125,141 @@ class FakeChatModel(BaseChatModel):
             return value
 
         return RunnableLambda(_reply)
+
+
+ScriptedChatModel = FakeChatModel
+
+
+def fake_embeddings(size: int = 64) -> DeterministicFakeEmbedding:
+    """Return LangChain's offline deterministic fake embedding model (P4)."""
+    return DeterministicFakeEmbedding(size=size)
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Compute cosine similarity between two equal-length float vectors."""
+    if len(a) != len(b):
+        raise ValueError(f"Vector dimensions do not match: {len(a)} != {len(b)}")
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+@dataclass
+class InMemoryPineconeIndex:
+    """Minimal in-memory Pinecone Index fake supporting upsert, query, and delete."""
+
+    name: str
+    dimension: int
+    namespaces: dict[str, dict[str, tuple[list[float], dict[str, Any]]]] = field(
+        default_factory=dict
+    )
+
+    def upsert(
+        self,
+        vectors: list[dict[str, Any] | tuple[str, list[float], dict[str, Any]]],
+        namespace: str = "",
+    ) -> dict[str, int]:
+        """Store or overwrite vectors in the given namespace."""
+        ns = self.namespaces.setdefault(namespace, {})
+        count = 0
+        for item in vectors:
+            if isinstance(item, dict):
+                vid = str(item["id"])
+                values = [float(x) for x in item["values"]]
+                metadata = dict(item.get("metadata") or {})
+            else:
+                vid = str(item[0])
+                values = [float(x) for x in item[1]]
+                metadata = dict(item[2]) if len(item) > 2 and item[2] else {}
+            if len(values) != self.dimension:
+                raise ValueError(
+                    f"Vector dimension {len(values)} does not match index dimension {self.dimension}"
+                )
+            ns[vid] = (values, metadata)
+            count += 1
+        return {"upserted_count": count}
+
+    def query(
+        self,
+        vector: list[float],
+        top_k: int = 3,
+        namespace: str = "",
+        include_metadata: bool = True,
+    ) -> dict[str, Any]:
+        """Return the top_k highest cosine-similarity matches in the namespace."""
+        ns = self.namespaces.get(namespace, {})
+        scored: list[tuple[float, str, dict[str, Any]]] = []
+        for vid, (stored_vec, metadata) in ns.items():
+            score = _cosine_similarity([float(x) for x in vector], stored_vec)
+            scored.append((score, vid, metadata))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        matches = []
+        for score, vid, metadata in scored[:top_k]:
+            match: dict[str, Any] = {"id": vid, "score": score}
+            if include_metadata:
+                match["metadata"] = dict(metadata)
+            matches.append(match)
+        return {"matches": matches, "namespace": namespace}
+
+    def delete(self, delete_all: bool = False, namespace: str = "", ids: list[str] | None = None) -> None:
+        """Delete all vectors in a namespace or specific IDs."""
+        ns = self.namespaces.get(namespace)
+        if not ns:
+            return
+        if delete_all:
+            ns.clear()
+        elif ids:
+            for vid in ids:
+                ns.pop(vid, None)
+
+    def describe_index_stats(self) -> dict[str, Any]:
+        """Return vector counts per namespace."""
+        return {
+            "dimension": self.dimension,
+            "namespaces": {ns: {"vector_count": len(items)} for ns, items in self.namespaces.items()},
+            "total_vector_count": sum(len(items) for items in self.namespaces.values()),
+        }
+
+
+@dataclass
+class InMemoryPineconeClient:
+    """In-memory stand-in for pinecone.Pinecone in offline unit tests."""
+
+    indexes: dict[str, InMemoryPineconeIndex] = field(default_factory=dict)
+
+    def list_indexes(self) -> list[dict[str, Any]]:
+        """Return metadata dicts for all created in-memory indexes."""
+        return [
+            {"name": idx.name, "dimension": idx.dimension}
+            for idx in self.indexes.values()
+        ]
+
+    def has_index(self, name: str) -> bool:
+        """Return True if an index with this name exists."""
+        return name in self.indexes
+
+    def create_index(self, name: str, dimension: int, **kwargs: Any) -> InMemoryPineconeIndex:
+        """Create an in-memory index with the given vector dimension."""
+        if name in self.indexes:
+            raise ValueError(f"Index {name!r} already exists.")
+        idx = InMemoryPineconeIndex(name=name, dimension=dimension)
+        self.indexes[name] = idx
+        return idx
+
+    def delete_index(self, name: str) -> None:
+        """Delete an in-memory index if it exists."""
+        self.indexes.pop(name, None)
+
+    def Index(self, name: str) -> InMemoryPineconeIndex:
+        """Return the named in-memory index, or raise KeyError if missing."""
+        if name not in self.indexes:
+            raise KeyError(f"Index {name!r} does not exist.")
+        return self.indexes[name]
+
+
+def memory_pinecone() -> InMemoryPineconeClient:
+    """Return an offline in-memory Pinecone client fake for unit tests (P4)."""
+    return InMemoryPineconeClient()
