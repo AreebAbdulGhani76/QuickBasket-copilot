@@ -7,8 +7,9 @@ import secrets
 import threading
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from copilot.config import (
@@ -106,14 +107,19 @@ def create_app(
 
     sessions_lock = threading.Lock()
     sessions: dict[str, dict[str, str]] = {}
+    bearer_scheme = HTTPBearer(auto_error=False)
 
-    def require_session(authorization: str | None = Header(default=None)) -> tuple[str, dict[str, str]]:
+    def require_session(
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    ) -> tuple[str, dict[str, str]]:
         """Validate Bearer token from Authorization header and return (token, session)."""
-        if not authorization or not authorization.startswith("Bearer "):
+        if (
+            credentials is None
+            or credentials.scheme.lower() != "bearer"
+            or not credentials.credentials.strip()
+        ):
             raise HTTPException(status_code=401, detail="Not authenticated.")
-        token = authorization.removeprefix("Bearer ").strip()
-        if not token:
-            raise HTTPException(status_code=401, detail="Not authenticated.")
+        token = credentials.credentials.strip()
         with sessions_lock:
             session = sessions.get(token)
         if session is None:
