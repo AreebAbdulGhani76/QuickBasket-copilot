@@ -1,7 +1,7 @@
 # Spec: Help center knowledge base
 
 - Feature: 04 Help center knowledge base (rules K1 to K8)
-- Status: Checked
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.

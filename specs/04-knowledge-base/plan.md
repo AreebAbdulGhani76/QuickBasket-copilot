@@ -11,7 +11,7 @@ Build a standalone RAG knowledge base module (`copilot/knowledge.py`) using Lang
 | File | New or changed | What it does |
 |---|---|---|
 | `copilot/knowledge.py` | new | `load_help_pages`, `split_pages`, `build_index`, `HelpSearch` (K1 to K8) |
-| `copilot/cli.py` | changed | Add `rebuild-index` command calling `build_index` (K5) |
+| `copilot/cli.py` | changed | Add `rebuild-index` (K5) and `search` manual check command |
 | `tests/test_knowledge.py` | new | Offline unit tests for every K1–K8 acceptance criterion and edge case |
 | `scripts/try_knowledge.py` | new | Optional manual check script for "Try it" queries against live Pinecone |
 
