@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+from pinecone import ServerlessSpec
 
 DEFAULT_HELP_DIR = "data/help"
 DEFAULT_COLLECTION = "quickbasket_help"
 DEFAULT_NAMESPACE = "help"
+DEFAULT_PINECONE_CLOUD = "aws"
+DEFAULT_PINECONE_REGION = "us-east-1"
 DEFAULT_MAX_CHARS = 800
 DEFAULT_MIN_SCORE = 0.6
+UPSERT_BATCH_SIZE = 100
 
 
 def _extract_title(text: str, fallback: str) -> str:
@@ -104,6 +110,96 @@ def split_pages(pages: list[Document], max_chars: int = DEFAULT_MAX_CHARS) -> li
     return chunks
 
 
+def _serverless_spec() -> ServerlessSpec:
+    """Build Pinecone ServerlessSpec from environment settings."""
+    cloud = os.environ.get("PINECONE_CLOUD", "").strip() or DEFAULT_PINECONE_CLOUD
+    region = os.environ.get("PINECONE_REGION", "").strip() or DEFAULT_PINECONE_REGION
+    return ServerlessSpec(cloud=cloud, region=region)
+
+
+def _index_dimension(client: Any, name: str) -> int | None:
+    """Return existing index dimension, or None if unavailable."""
+    if hasattr(client, "describe_index"):
+        info = client.describe_index(name)
+        dim = info["dimension"] if isinstance(info, dict) else getattr(info, "dimension", None)
+        return int(dim) if dim is not None else None
+    stats = client.Index(name).describe_index_stats()
+    dim = stats.get("dimension")
+    return int(dim) if dim is not None else None
+
+
+def _wait_until_ready(client: Any, name: str, timeout_seconds: float = 60.0) -> None:
+    """Wait for a newly created Pinecone index to report ready."""
+    if not hasattr(client, "describe_index"):
+        return
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        info = client.describe_index(name)
+        status = info.get("status") if isinstance(info, dict) else getattr(info, "status", None)
+        ready = status.get("ready") if isinstance(status, dict) else getattr(status, "ready", False)
+        if ready:
+            return
+        time.sleep(1.0)
+
+
+def _ensure_index(client: Any, name: str, dimension: int) -> Any:
+    """Ensure a cosine Pinecone index of the given dimension exists and return it."""
+    if client.has_index(name):
+        existing_dim = _index_dimension(client, name)
+        if existing_dim is not None and existing_dim != dimension:
+            client.delete_index(name)
+            client.create_index(
+                name=name,
+                dimension=dimension,
+                metric="cosine",
+                spec=_serverless_spec(),
+            )
+            _wait_until_ready(client, name)
+    else:
+        client.create_index(
+            name=name,
+            dimension=dimension,
+            metric="cosine",
+            spec=_serverless_spec(),
+        )
+        _wait_until_ready(client, name)
+    return client.Index(name)
+
+
+def _clear_namespace(index: Any, namespace: str) -> None:
+    """Delete all existing vectors in the target namespace if it exists."""
+    stats = index.describe_index_stats()
+    namespaces = stats.get("namespaces") or {}
+    if namespace not in namespaces:
+        return
+    try:
+        index.delete(delete_all=True, namespace=namespace)
+    except Exception as error:
+        if "not found" not in str(error).lower():
+            raise
+
+
+def _make_vectors(chunks: list[Document], vectors: list[list[float]]) -> list[dict[str, Any]]:
+    """Pair each chunk Document with its embedding vector for Pinecone upsert."""
+    records: list[dict[str, Any]] = []
+    for idx, (chunk, vec) in enumerate(zip(chunks, vectors)):
+        file_name = str(chunk.metadata.get("file", "chunk"))
+        records.append(
+            {
+                "id": f"{file_name}#{idx}",
+                "values": [float(x) for x in vec],
+                "metadata": {
+                    "text": chunk.page_content,
+                    "file": file_name,
+                    "title": str(chunk.metadata.get("title", "")),
+                    "heading": str(chunk.metadata.get("heading", "")),
+                    "source": str(chunk.metadata.get("source", "")),
+                },
+            }
+        )
+    return records
+
+
 def build_index(
     client: Any,
     embeddings: Embeddings,
@@ -111,8 +207,24 @@ def build_index(
     folder: str = DEFAULT_HELP_DIR,
     namespace: str = DEFAULT_NAMESPACE,
 ) -> dict[str, int]:
-    """Build or rebuild the Pinecone help index from folder (Task 3)."""
-    raise NotImplementedError("Implemented in Task 3.")
+    """Rebuild the Pinecone help index from Markdown pages in folder (K3, K4, K5)."""
+    pages = load_help_pages(folder)
+    chunks = split_pages(pages)
+    if chunks:
+        vectors = embeddings.embed_documents([chunk.page_content for chunk in chunks])
+        dimension = len(vectors[0])
+    else:
+        vectors = []
+        dimension = len(embeddings.embed_query("dimension probe"))
+
+    index = _ensure_index(client, collection, dimension)
+    _clear_namespace(index, namespace)
+
+    records = _make_vectors(chunks, vectors)
+    for start in range(0, len(records), UPSERT_BATCH_SIZE):
+        index.upsert(vectors=records[start : start + UPSERT_BATCH_SIZE], namespace=namespace)
+
+    return {"pages": len(pages), "chunks": len(chunks)}
 
 
 class HelpSearch:
