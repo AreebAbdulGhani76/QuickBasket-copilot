@@ -11,7 +11,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
 
 from copilot import config
-from tests.fakes import FakeChatModel, tool_call
+from tests.fakes import FakeChatModel, fake_embeddings, memory_pinecone, tool_call
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 
@@ -82,3 +82,62 @@ def test_S4c_model_has_a_rate_limiter_from_settings(monkeypatch: pytest.MonkeyPa
     model = config.get_model()  # builds the model only, makes no call
     assert model.rate_limiter is not None
     assert model.rate_limiter.requests_per_second == pytest.approx(0.1)
+
+
+def test_P2_phase2_data_files_load() -> None:
+    customers = json.loads((DATA / "customers.json").read_text(encoding="utf-8"))
+    help_pages = sorted((DATA / "help").glob("*.md"))
+    assert len(customers) == 25
+    assert len(help_pages) == 20
+
+
+def test_P3a_get_embeddings_uses_settings_and_no_task_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("EMBEDDING_MODEL", "gemini-embedding-001")
+    monkeypatch.setenv("EMBEDDING_DIM", "768")
+    embeddings = config.get_embeddings()
+    assert embeddings.output_dimensionality == 768
+    assert embeddings.task_type is None
+
+
+def test_P3b_missing_pinecone_key_stops_with_clear_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PINECONE_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stop:
+        config.get_vector_client()
+    assert "PINECONE_API_KEY" in str(stop.value)
+
+
+def test_P3c_get_vector_client_returns_pinecone_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PINECONE_API_KEY", "pcsk_test_not_real")
+    client = config.get_vector_client()
+    assert client is not None
+
+
+def test_P4_fake_embeddings_and_memory_pinecone_work_offline() -> None:
+    emb = fake_embeddings()
+    client = memory_pinecone()
+    client.create_index("quickbasket-help", dimension=64)
+    index = client.Index("quickbasket-help")
+
+    vec_refund = emb.embed_query("Fresh milk refund within 1 day")
+    vec_delivery = emb.embed_query("Delivery charges in Karachi")
+    assert len(vec_refund) == 64
+    assert vec_refund == emb.embed_query("Fresh milk refund within 1 day")
+
+    index.upsert(
+        vectors=[
+            ("c1", vec_refund, {"source": "Refund policy"}),
+            ("c2", vec_delivery, {"source": "Delivery fees"}),
+        ],
+        namespace="help",
+    )
+    res = index.query(vector=vec_refund, top_k=2, namespace="help")
+    assert res["matches"][0]["id"] == "c1"
+    assert res["matches"][0]["score"] == pytest.approx(1.0)
+    assert res["matches"][0]["metadata"]["source"] == "Refund policy"
