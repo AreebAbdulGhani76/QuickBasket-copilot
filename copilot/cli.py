@@ -194,6 +194,46 @@ def _use_utf8() -> None:
             pass
 
 
+def _pinecone_target() -> tuple[str, str]:
+    """Return configured Pinecone index name and namespace."""
+    from copilot.config import DEFAULT_PINECONE_INDEX
+    from copilot.knowledge import DEFAULT_NAMESPACE
+
+    index_name = os.environ.get("PINECONE_INDEX", "").strip() or DEFAULT_PINECONE_INDEX
+    namespace = os.environ.get("PINECONE_NAMESPACE", "").strip() or DEFAULT_NAMESPACE
+    return index_name, namespace
+
+
+def _run_search(query: str, min_score: float | None) -> None:
+    """Search the Pinecone help index and print readable results."""
+    from copilot.config import get_embeddings, get_vector_client
+    from copilot.knowledge import DEFAULT_MIN_SCORE, HelpSearch
+
+    index_name, namespace = _pinecone_target()
+    cutoff = (
+        min_score
+        if min_score is not None
+        else float(os.environ.get("MIN_SCORE", "").strip() or DEFAULT_MIN_SCORE)
+    )
+    search = HelpSearch(
+        get_vector_client(),
+        get_embeddings(),
+        collection=index_name,
+        min_score=cutoff,
+        namespace=namespace,
+    )
+    result = search.search(query)
+    if result["error"]:
+        print(f"Error: {result['error']}")
+        return
+    if not result["found"]:
+        print("Not found.")
+        return
+    for idx, item in enumerate(result["results"], start=1):
+        print(f"{idx}. [{item['score']:.4f}] {item['source']} ({item['file']})")
+        print(f"   {item['text']}")
+
+
 def main(argv: list[str] | None = None) -> None:
     _use_utf8()
     parser = argparse.ArgumentParser(prog="copilot.cli", description="QuickBasket support copilot")
@@ -202,6 +242,14 @@ def main(argv: list[str] | None = None) -> None:
     logs = commands.add_parser("logs", help="show the log summary or the last lines")
     logs.add_argument("--last", type=int, default=None, help="show the last N log lines")
     commands.add_parser("rebuild-index", help="rebuild the Pinecone help index")
+    search_cmd = commands.add_parser("search", help="search the help center")
+    search_cmd.add_argument("query", help="question to search in the help center")
+    search_cmd.add_argument(
+        "--min-score",
+        type=float,
+        default=None,
+        help="override MIN_SCORE cutoff (default from .env or 0.6)",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "logs":
@@ -214,11 +262,10 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.command == "rebuild-index":
-        from copilot.config import DEFAULT_PINECONE_INDEX, get_embeddings, get_vector_client
-        from copilot.knowledge import DEFAULT_NAMESPACE, build_index
+        from copilot.config import get_embeddings, get_vector_client
+        from copilot.knowledge import build_index
 
-        index_name = os.environ.get("PINECONE_INDEX", "").strip() or DEFAULT_PINECONE_INDEX
-        namespace = os.environ.get("PINECONE_NAMESPACE", "").strip() or DEFAULT_NAMESPACE
+        index_name, namespace = _pinecone_target()
         summary = build_index(
             get_vector_client(),
             get_embeddings(),
@@ -228,6 +275,10 @@ def main(argv: list[str] | None = None) -> None:
         print(
             f"Indexed {summary['pages']} pages ({summary['chunks']} chunks) into {index_name}."
         )
+        return
+
+    if args.command == "search":
+        _run_search(args.query, args.min_score)
         return
 
     from copilot.agent import build_agent
