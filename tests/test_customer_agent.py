@@ -162,6 +162,8 @@ def test_A4a_customer_agent_has_exact_8_tools(tmp_path: Path) -> None:
         "create_ticket",
         "check_my_tickets",
     ]
+    assert list(agent.nodes["tools"].bound.tools_by_name.keys()) == CUSTOMER_TOOL_NAMES
+    chat_once(agent, "C-101", "tool-check", "Hello")
     assert model.bound_tool_names == CUSTOMER_TOOL_NAMES
     assert agent is not None
 
@@ -266,10 +268,10 @@ def test_A7a_other_customers_order_matches_unknown_order_reply(tmp_path: Path) -
         res = client.post("/api/chat", headers=headers, json={"chat_id": "c1", "message": msg})
         assert res.status_code == 200
 
-    order_other = json.loads([m for m in model.calls[1] if isinstance(m, ToolMessage)][0].content)
-    order_missing = json.loads([m for m in model.calls[3] if isinstance(m, ToolMessage)][0].content)
-    refund_other = json.loads([m for m in model.calls[5] if isinstance(m, ToolMessage)][0].content)
-    refund_missing = json.loads([m for m in model.calls[7] if isinstance(m, ToolMessage)][0].content)
+    order_other = json.loads([m for m in model.calls[1] if isinstance(m, ToolMessage)][-1].content)
+    order_missing = json.loads([m for m in model.calls[3] if isinstance(m, ToolMessage)][-1].content)
+    refund_other = json.loads([m for m in model.calls[5] if isinstance(m, ToolMessage)][-1].content)
+    refund_missing = json.loads([m for m in model.calls[7] if isinstance(m, ToolMessage)][-1].content)
 
     assert order_other == "No order found with ID QB-1003."
     assert order_missing == "No order found with ID QB-9999."
