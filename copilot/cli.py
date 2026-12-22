@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import uuid
 from typing import Any, Callable
@@ -200,6 +201,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("chat", help="chat with the copilot")
     logs = commands.add_parser("logs", help="show the log summary or the last lines")
     logs.add_argument("--last", type=int, default=None, help="show the last N log lines")
+    commands.add_parser("rebuild-index", help="rebuild the Pinecone help index")
     args = parser.parse_args(argv)
 
     if args.command == "logs":
@@ -209,6 +211,23 @@ def main(argv: list[str] | None = None) -> None:
         else:
             for name, value in summarize_logs(DEFAULT_LOG_PATH).items():
                 print(f"{name:<17} {value}")
+        return
+
+    if args.command == "rebuild-index":
+        from copilot.config import DEFAULT_PINECONE_INDEX, get_embeddings, get_vector_client
+        from copilot.knowledge import DEFAULT_NAMESPACE, build_index
+
+        index_name = os.environ.get("PINECONE_INDEX", "").strip() or DEFAULT_PINECONE_INDEX
+        namespace = os.environ.get("PINECONE_NAMESPACE", "").strip() or DEFAULT_NAMESPACE
+        summary = build_index(
+            get_vector_client(),
+            get_embeddings(),
+            collection=index_name,
+            namespace=namespace,
+        )
+        print(
+            f"Indexed {summary['pages']} pages ({summary['chunks']} chunks) into {index_name}."
+        )
         return
 
     from copilot.agent import build_agent
