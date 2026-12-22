@@ -26,14 +26,17 @@ DEFAULT_LOG_PATH = "logs/copilot.jsonl"
 MAX_TEXT = 500
 MAX_BLOCKED_TEXT = 200
 _GOOGLE_KEY = re.compile(r"AIza[0-9A-Za-z_\-]{10,}")
+_PINECONE_KEY = re.compile(r"pcsk_[0-9A-Za-z_\-]{10,}")
 
 
 def _hide_key(text: str) -> str:
-    """Remove the API key from a text, whatever it looks like."""
-    key = os.environ.get("GOOGLE_API_KEY", "").strip()
-    if len(key) >= 8:
-        text = text.replace(key, "[KEY]")
-    return _GOOGLE_KEY.sub("[KEY]", text)
+    """Remove API keys from text, whatever they look like."""
+    for env_name in ("GOOGLE_API_KEY", "PINECONE_API_KEY"):
+        key = os.environ.get(env_name, "").strip()
+        if len(key) >= 8:
+            text = text.replace(key, "[KEY]")
+    text = _GOOGLE_KEY.sub("[KEY]", text)
+    return _PINECONE_KEY.sub("[KEY]", text)
 
 
 def _clean(value: Any) -> Any:
@@ -63,6 +66,9 @@ def log_event(path: str, event: str, level: str = "INFO", **fields: Any) -> dict
     thread_id = fields.pop("thread_id", None)
     if thread_id is not None:
         line["thread_id"] = str(thread_id)
+    customer_id = fields.pop("customer_id", None)
+    if customer_id is not None:
+        line["customer_id"] = str(customer_id)
     details = _clean(fields)
     if isinstance(details.get("text"), str):
         limit = MAX_BLOCKED_TEXT if event == "guardrail_blocked" else MAX_TEXT
@@ -160,8 +166,15 @@ def current_thread_id(config: dict[str, Any] | None = None) -> str | None:
     return (config or {}).get("configurable", {}).get("thread_id")
 
 
+def current_customer_id(runtime: Any = None) -> str | None:
+    """Return customer_id from runtime.context if present, else None."""
+    context = getattr(runtime, "context", None)
+    customer_id = getattr(context, "customer_id", None)
+    return str(customer_id) if customer_id else None
+
+
 class LogMiddleware(AgentMiddleware):
-    """Logs message_in, message_out and every tool call (L3, L5)."""
+    """Logs message_in, message_out and every tool call (L3, L5, A12)."""
 
     def __init__(self, log_path: str = DEFAULT_LOG_PATH) -> None:
         super().__init__()
@@ -174,6 +187,7 @@ class LogMiddleware(AgentMiddleware):
                 self.log_path,
                 "message_in",
                 thread_id=current_thread_id(),
+                customer_id=current_customer_id(runtime),
                 text=last.text,
                 chars=len(last.text),
             )
@@ -182,30 +196,47 @@ class LogMiddleware(AgentMiddleware):
     def after_agent(self, state: dict[str, Any], runtime: Any) -> None:
         last = state["messages"][-1] if state.get("messages") else None
         if isinstance(last, AIMessage) and not last.tool_calls:
-            log_event(self.log_path, "message_out", thread_id=current_thread_id(), text=last.text)
+            log_event(
+                self.log_path,
+                "message_out",
+                thread_id=current_thread_id(),
+                customer_id=current_customer_id(runtime),
+                text=last.text,
+            )
         return None
 
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         name = request.tool_call.get("name", "?")
         args = request.tool_call.get("args", {})
-        thread_id = current_thread_id(getattr(request.runtime, "config", None))
+        runtime = getattr(request, "runtime", None)
+        thread_id = current_thread_id(getattr(runtime, "config", None))
+        customer_id = current_customer_id(runtime)
         started = time.perf_counter()
         try:
             result = handler(request)
         except GraphBubbleUp:  # interrupts and other control flow are not errors
             raise
         except Exception:
-            self._log_tool(thread_id, name, args, False, started)
+            self._log_tool(thread_id, customer_id, name, args, False, started)
             raise
         ok = not (isinstance(result, ToolMessage) and result.status == "error")
-        self._log_tool(thread_id, name, args, ok, started)
+        self._log_tool(thread_id, customer_id, name, args, ok, started)
         return result
 
-    def _log_tool(self, thread_id: str | None, name: str, args: Any, ok: bool, started: float) -> None:
+    def _log_tool(
+        self,
+        thread_id: str | None,
+        customer_id: str | None,
+        name: str,
+        args: Any,
+        ok: bool,
+        started: float,
+    ) -> None:
         log_event(
             self.log_path,
             "tool_call",
             thread_id=thread_id,
+            customer_id=customer_id,
             tool=name,
             args=args,
             ok=ok,

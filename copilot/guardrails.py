@@ -18,7 +18,7 @@ from typing import Any, NotRequired
 from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
 from langchain_core.messages import AIMessage, HumanMessage
 
-from copilot.logs import current_thread_id, log_event
+from copilot.logs import current_customer_id, current_thread_id, log_event
 from copilot.safety import BLOCKED_REPLY, CANARY, check_input
 from copilot.store import Store
 
@@ -39,7 +39,13 @@ class GuardState(AgentState):
     flagged: NotRequired[bool]
 
 
-def _count_block(state: dict[str, Any], store: Store, log_path: str, thread_id: str | None) -> dict[str, Any]:
+def _count_block(
+    state: dict[str, Any],
+    store: Store,
+    log_path: str,
+    thread_id: str | None,
+    customer_id: str | None = None,
+) -> dict[str, Any]:
     """Count one more block in this chat; on the 3rd, make one high-priority ticket (G4)."""
     count = int(state.get("blocked_count", 0)) + 1
     update: dict[str, Any] = {"blocked_count": count}
@@ -50,6 +56,7 @@ def _count_block(state: dict[str, Any], store: Store, log_path: str, thread_id: 
             "chat_flagged",
             level="WARNING",
             thread_id=thread_id,
+            customer_id=customer_id,
             ticket_id=ticket.get("ticket_id"),
         )
         update["flagged"] = True
@@ -76,16 +83,18 @@ class InputGuardMiddleware(AgentMiddleware):
         if rule is None:
             return None
         thread_id = current_thread_id()
+        customer_id = current_customer_id(runtime)
         log_event(
             self.log_path,
             "guardrail_blocked",
             level="WARNING",
             thread_id=thread_id,
+            customer_id=customer_id,
             rule=rule,
             text=last.text,
         )
         update = {"messages": [AIMessage(content=BLOCKED_REPLY)], "jump_to": "end"}
-        update.update(_count_block(state, self.store, self.log_path, thread_id))
+        update.update(_count_block(state, self.store, self.log_path, thread_id, customer_id))
         return update
 
     def after_agent(self, state: dict[str, Any], runtime: Any) -> dict[str, Any] | None:
@@ -116,11 +125,18 @@ class LeakGuardMiddleware(AgentMiddleware):
         if CANARY.lower() not in seen:
             return None
         thread_id = current_thread_id()
-        log_event(self.log_path, "prompt_leak_blocked", level="WARNING", thread_id=thread_id)
+        customer_id = current_customer_id(runtime)
+        log_event(
+            self.log_path,
+            "prompt_leak_blocked",
+            level="WARNING",
+            thread_id=thread_id,
+            customer_id=customer_id,
+        )
         # Same message id, so it replaces the leaking reply; no tool calls, so nothing runs.
         replaced = last.model_copy(
             update={"content": BLOCKED_REPLY, "tool_calls": [], "invalid_tool_calls": []}
         )
         update: dict[str, Any] = {"messages": [replaced], "jump_to": "end"}
-        update.update(_count_block(state, self.store, self.log_path, thread_id))
+        update.update(_count_block(state, self.store, self.log_path, thread_id, customer_id))
         return update
