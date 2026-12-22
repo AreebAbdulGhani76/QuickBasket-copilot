@@ -19,6 +19,7 @@ DEFAULT_PINECONE_CLOUD = "aws"
 DEFAULT_PINECONE_REGION = "us-east-1"
 DEFAULT_MAX_CHARS = 800
 DEFAULT_MIN_SCORE = 0.6
+DEFAULT_TOP_K = 3
 UPSERT_BATCH_SIZE = 100
 
 
@@ -227,8 +228,31 @@ def build_index(
     return {"pages": len(pages), "chunks": len(chunks)}
 
 
+def _extract_matches(response: Any) -> list[dict[str, Any]]:
+    """Normalize Pinecone dict or QueryResponse matches into result dicts."""
+    raw_matches = response.get("matches", []) if isinstance(response, dict) else getattr(response, "matches", [])
+    results: list[dict[str, Any]] = []
+    for match in raw_matches or []:
+        if isinstance(match, dict):
+            score = float(match.get("score", 0.0))
+            meta = match.get("metadata") or {}
+        else:
+            score = float(getattr(match, "score", 0.0))
+            meta = getattr(match, "metadata", None) or {}
+        results.append(
+            {
+                "text": str(meta.get("text", "")),
+                "source": str(meta.get("source", "")),
+                "file": str(meta.get("file", "")),
+                "score": score,
+            }
+        )
+    results.sort(key=lambda item: item["score"], reverse=True)
+    return results[:DEFAULT_TOP_K]
+
+
 class HelpSearch:
-    """Semantic search over the QuickBasket help center (Task 4)."""
+    """Semantic search over the QuickBasket help center (K6, K7, K8)."""
 
     def __init__(
         self,
@@ -245,5 +269,27 @@ class HelpSearch:
         self.namespace = namespace
 
     def search(self, query: str) -> dict[str, Any]:
-        """Return top 3 matching chunks above min_score, or not-found/error (Task 4)."""
-        raise NotImplementedError("Implemented in Task 4.")
+        """Return up to 3 matching chunks above min_score, or not-found/error."""
+        if not query or not query.strip():
+            return {"found": False, "results": [], "error": None}
+
+        try:
+            vector = self.embeddings.embed_query(query)
+            response = self.client.Index(self.collection).query(
+                vector=[float(x) for x in vector],
+                top_k=DEFAULT_TOP_K,
+                namespace=self.namespace,
+                include_metadata=True,
+            )
+            results = _extract_matches(response)
+        except Exception as error:
+            return {
+                "found": False,
+                "results": [],
+                "error": f"{type(error).__name__}: {error}",
+            }
+
+        if not results or results[0]["score"] < self.min_score:
+            return {"found": False, "results": [], "error": None}
+
+        return {"found": True, "results": results, "error": None}
