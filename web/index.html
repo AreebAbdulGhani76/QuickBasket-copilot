@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickBasket Support</title>
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section id="login-view" class="card login-card">
+      <h1>QuickBasket Support</h1>
+      <p class="subtitle">Sign in with your customer ID and the last 4 digits of your phone number.</p>
+      <form id="login-form">
+        <label for="customer-id">Customer ID</label>
+        <input id="customer-id" name="customer_id" type="text" placeholder="C-101" autocomplete="username" required />
+        <label for="last4">Last 4 phone digits</label>
+        <input id="last4" name="last4" type="password" inputmode="numeric" maxlength="4" placeholder="4567" required />
+        <p id="login-error" class="error-text" role="alert" hidden></p>
+        <button id="login-btn" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+  <script src="/web/app.js"></script>
+</body>
+</html>

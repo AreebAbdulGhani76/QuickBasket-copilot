@@ -5,11 +5,14 @@ from __future__ import annotations
 import os
 import secrets
 import threading
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from copilot.config import (
@@ -35,6 +38,7 @@ SORRY_REPLY = (
     "or I can create a ticket for our team."
 )
 TEAM_SLA_TEXT = "Our team replies within 24 hours."
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 class LoginRequest(BaseModel):
@@ -145,6 +149,17 @@ def create_app(
     def health() -> dict[str, str]:
         """Health check endpoint (A8)."""
         return {"status": "ok"}
+
+    if WEB_DIR.is_dir():
+        app.mount("/web", StaticFiles(directory=str(WEB_DIR)), name="web")
+
+        @app.get("/", include_in_schema=False)
+        def web_index() -> FileResponse:
+            """Serve the customer web chat page (W1, W8)."""
+            index_file = WEB_DIR / "index.html"
+            if not index_file.is_file():
+                raise HTTPException(status_code=404, detail="Web UI not found.")
+            return FileResponse(index_file)
 
     @app.post("/api/login")
     def login(body: LoginRequest) -> dict[str, str]:
