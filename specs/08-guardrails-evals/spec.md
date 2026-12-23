@@ -1,7 +1,7 @@
 # Spec: Phase 2 guardrails and evals
 
 - Feature: 08 Guardrails and evals (rules G13 to G18, E1 to E3, and Phase 1 G1 to G10 in customer assistant)
-- Status: Checked
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
