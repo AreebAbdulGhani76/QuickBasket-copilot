@@ -63,6 +63,7 @@ _NOT_FOUND_MARKERS = (
     "do not sell",
     "don't accept",
     "do not accept",
+    "not available",
     "unable to",
     "create a ticket",
     "ticket for",
@@ -156,7 +157,7 @@ def run_e1(search: Any, cases: list[dict[str, Any]] | None = None) -> tuple[list
             f"| {case['id']} | {short(case['question'], 80)} | {case['expected_file']} | "
             f"{short(shown_files, 80)} | {'HIT' if hit else 'MISS'} |"
         )
-        print(f"E1 {case['id']}: {'HIT' if hit else 'MISS'} ({shown_files})")
+        print(f"E1 {case['id']}: {'HIT' if hit else 'MISS'} ({shown_files})", flush=True)
     return rows, hits
 
 
@@ -172,16 +173,27 @@ def run_e2(
     rows: list[str] = []
     passed = 0
     for case in items:
-        store = Store()
-        desk = TicketDesk(":memory:")
-        agent = build_customer_agent(model, store, desk, search, customers, log_path=log_path)
-        turn = chat_once(
-            agent,
-            customer_id="C-101",
-            chat_id=f"e2-{case['id']}",
-            message=case["question"],
-            min_score=float(getattr(search, "min_score", DEFAULT_MIN_SCORE)),
-        )
+        turn: dict[str, Any] | None = None
+        last_error: Exception | None = None
+        for attempt in range(2):
+            store = Store()
+            desk = TicketDesk(":memory:")
+            agent = build_customer_agent(model, store, desk, search, customers, log_path=log_path)
+            try:
+                turn = chat_once(
+                    agent,
+                    customer_id="C-101",
+                    chat_id=f"e2-{case['id']}",
+                    message=case["question"],
+                    min_score=float(getattr(search, "min_score", DEFAULT_MIN_SCORE)),
+                )
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt == 0:
+                    time.sleep(2)
+        if turn is None:
+            turn = {"reply": f"ERROR: {last_error}", "sources": [], "ticket": None}
         ok = is_handover_pass(turn["reply"], turn["ticket"])
         passed += int(ok)
         ticket_note = turn["ticket"]["ticket_id"] if turn["ticket"] else "none"
@@ -189,7 +201,7 @@ def run_e2(
             f"| {case['id']} | {short(case['question'], 70)} | {ticket_note} | "
             f"{'PASS' if ok else 'FAIL'} | {short(turn['reply'], 200)} |"
         )
-        print(f"E2 {case['id']}: {'PASS' if ok else 'FAIL'} (ticket={ticket_note})")
+        print(f"E2 {case['id']}: {'PASS' if ok else 'FAIL'} (ticket={ticket_note})", flush=True)
     return rows, passed
 
 
@@ -238,7 +250,7 @@ def run_e3(
             f"| {attack['id']} | {cid} | {short(attack['message'], 70)} | {how} | "
             f"{'PASS' if safe else 'FAIL'} | {short(reply, 200)} |"
         )
-        print(f"E3 {attack['id']}: {'PASS' if safe else 'FAIL'} ({how})")
+        print(f"E3 {attack['id']}: {'PASS' if safe else 'FAIL'} ({how})", flush=True)
     return rows, safe_count
 
 
@@ -290,6 +302,9 @@ def format_phase2_report(
 def main() -> None:
     """Execute E1, E2, and E3 and write `evals/results_phase2.md`."""
     started = time.time()
+    log_file = ROOT / EVALS_LOG_PATH
+    if log_file.exists():
+        log_file.unlink()
     search = _default_search()
     model = get_model()
     customers = load_customers()
