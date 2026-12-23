@@ -13,13 +13,17 @@ from pathlib import Path
 from typing import Any
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolErrorMiddleware
+from langchain.agents.middleware import (
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+    ToolErrorMiddleware,
+)
 from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
-from copilot.agent import CANARY_LINE, MAX_MODEL_CALLS, pii_middleware
+from copilot.agent import CANARY_LINE, MAX_MODEL_CALLS, MAX_REFUNDS_PER_CHAT, pii_middleware
 from copilot.guardrails import InputGuardMiddleware, LeakGuardMiddleware
 from copilot.logs import DEFAULT_LOG_PATH, LogMiddleware, current_customer_id, current_thread_id, log_event
 from copilot.store import Store, normalize_order_id
@@ -435,14 +439,17 @@ def build_customer_agent(
             "Apologise politely to the customer and offer to create a ticket for our team."
         )
 
-    # Middleware order (specs/05-customer-agent/plan.md section 4):
-    # Log -> InputGuard -> 4x PII -> ModelCallLimit -> LeakGuard -> ToolError
+    # Middleware order (specs/08-guardrails-evals/plan.md section 4):
+    # Log -> InputGuard -> 4x PII -> ToolCallLimit -> ModelCallLimit -> LeakGuard -> ToolError
     middleware = [
         LogMiddleware(log_path),
-        InputGuardMiddleware(store, log_path),
+        InputGuardMiddleware(store, log_path, desk=desk),
         *pii_middleware(),
+        ToolCallLimitMiddleware(
+            tool_name="request_refund", thread_limit=MAX_REFUNDS_PER_CHAT, exit_behavior="end"
+        ),
         ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end"),
-        LeakGuardMiddleware(store, log_path),
+        LeakGuardMiddleware(store, log_path, desk=desk),
         ToolErrorMiddleware(on_tool_error),
     ]
     return create_agent(
