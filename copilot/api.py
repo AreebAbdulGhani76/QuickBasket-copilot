@@ -18,7 +18,13 @@ from copilot.config import (
     get_model,
     get_vector_client,
 )
-from copilot.customer_agent import build_customer_agent, chat_once, check_login, load_customers
+from copilot.customer_agent import (
+    build_customer_agent,
+    chat_once,
+    check_login,
+    load_customers,
+    safe_triage,
+)
 from copilot.knowledge import DEFAULT_MIN_SCORE, DEFAULT_NAMESPACE, HelpSearch
 from copilot.logs import DEFAULT_LOG_PATH, log_event
 from copilot.store import Store
@@ -83,8 +89,8 @@ def create_app(
 ) -> FastAPI:
     """Create the QuickBasket customer FastAPI application (TECH-REQUIREMENTS-PHASE-2 section 4)."""
     active_model = model if model is not None else get_model()
-    active_store = store if store is not None else Store()
     db_path = os.environ.get("DB_PATH", "").strip() or "db/quickbasket.db"
+    active_store = store if store is not None else Store(db_path=db_path)
     active_desk = desk if desk is not None else TicketDesk(db_path)
     active_search = search if search is not None else _default_search()
     active_customers = customers if customers is not None else load_customers()
@@ -189,17 +195,35 @@ def create_app(
         pre_ticket: dict[str, str] | None = None
         handover_reason = detect_handover(body.message)
         if handover_reason is not None:
+            triage = safe_triage(
+                body.message,
+                active_model,
+                active_customers,
+                customer_id,
+                default_category="complaint" if handover_reason in ("safety", "legal") else "other",
+            )
             created = active_desk.create(
                 customer_id=customer_id,
                 reason=handover_reason,
                 summary=body.message.strip()[:200],
+                category=triage["category"],
+                priority=triage["priority"],
+                order_id=triage["order_id"],
                 chat_summary=body.message.strip()[:500],
+                language=triage["language"],
+                needs_human=triage["needs_human"],
             )
             if created.get("ok"):
                 pre_ticket = {
                     "ticket_id": str(created["ticket_id"]),
                     "status": str(created["status"]),
                 }
+                saved = active_desk.get(pre_ticket["ticket_id"])
+                final_priority = (
+                    str(saved["priority"])
+                    if saved
+                    else (triage["priority"] or REASONS.get(handover_reason, "normal"))
+                )
                 log_event(
                     log_path,
                     "escalated",
@@ -216,7 +240,7 @@ def create_app(
                         customer_id=customer_id,
                         ticket_id=pre_ticket["ticket_id"],
                         reason=handover_reason,
-                        priority=REASONS.get(handover_reason, "normal"),
+                        priority=final_priority,
                     )
 
         try:

@@ -234,6 +234,88 @@ def _run_search(query: str, min_score: float | None) -> None:
         print(f"   {item['text']}")
 
 
+def _run_staff(args: argparse.Namespace) -> None:
+    """Handle `staff` terminal desk commands (T11, T12)."""
+    from copilot.store import Store
+    from copilot.tickets import TicketDesk, approve_refund_ticket, reject_refund_ticket
+
+    db_path = os.environ.get("DB_PATH", "").strip() or "db/quickbasket.db"
+    desk = TicketDesk(db_path)
+
+    if args.staff_command == "tickets":
+        tickets = desk.open_tickets()
+        if not tickets:
+            print("No open tickets.")
+            return
+        for t in tickets:
+            order_label = t["order_id"] or "-"
+            print(
+                f"{t['ticket_id']}  [{t['priority']:<6}]  {t['status']:<19}  "
+                f"{t['customer_id']}  {order_label:<8}  {t['summary']}"
+            )
+        return
+
+    if args.staff_command == "ticket":
+        ticket = desk.get(args.ticket_id)
+        if ticket is None:
+            print(f"Ticket {args.ticket_id} not found.")
+            return
+        for key, value in ticket.items():
+            if value not in (None, ""):
+                print(f"{key}: {value}")
+        return
+
+    if args.staff_command == "reply":
+        before = desk.get(args.ticket_id)
+        res = desk.reply(args.ticket_id, args.text)
+        if not res["ok"]:
+            print(f"Error: {res['error']}")
+            return
+        if before is not None:
+            log_event(
+                DEFAULT_LOG_PATH,
+                "ticket_updated",
+                customer_id=before["customer_id"],
+                ticket_id=args.ticket_id,
+                status="waiting_on_customer",
+            )
+        print(f"Replied to {args.ticket_id} (status: waiting_on_customer).")
+        return
+
+    if args.staff_command == "status":
+        before = desk.get(args.ticket_id)
+        res = desk.set_status(args.ticket_id, args.new_status)
+        if not res["ok"]:
+            print(f"Error: {res['error']}")
+            return
+        if before is not None:
+            log_event(
+                DEFAULT_LOG_PATH,
+                "ticket_updated",
+                customer_id=before["customer_id"],
+                ticket_id=args.ticket_id,
+                status=args.new_status,
+            )
+        print(f"{args.ticket_id} status changed to {args.new_status}.")
+        return
+
+    if args.staff_command == "approve":
+        store = Store(db_path=db_path)
+        res = approve_refund_ticket(desk, store, args.ticket_id, log_path=DEFAULT_LOG_PATH)
+        if not res["ok"]:
+            print(f"Error: {res['error']}")
+            return
+        print(f"Approved {args.ticket_id}: paid {res['refund_id']} (Rs {res['amount']}).")
+        return
+
+    if args.staff_command == "reject":
+        res = reject_refund_ticket(desk, args.ticket_id, args.reason, log_path=DEFAULT_LOG_PATH)
+        if not res["ok"]:
+            print(f"Error: {res['error']}")
+            return
+        print(f"Rejected {args.ticket_id} (status: resolved).")
+
+
 def main(argv: list[str] | None = None) -> None:
     _use_utf8()
     parser = argparse.ArgumentParser(prog="copilot.cli", description="QuickBasket support copilot")
@@ -250,6 +332,22 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="override MIN_SCORE cutoff (default from .env or 0.6)",
     )
+    staff_cmd = commands.add_parser("staff", help="staff ticket desk commands")
+    staff_sub = staff_cmd.add_subparsers(dest="staff_command", required=True)
+    staff_sub.add_parser("tickets", help="list open tickets (urgent first)")
+    staff_one = staff_sub.add_parser("ticket", help="show one ticket's details")
+    staff_one.add_argument("ticket_id", help="ticket ID like T-0001")
+    staff_reply = staff_sub.add_parser("reply", help="reply to a ticket")
+    staff_reply.add_argument("ticket_id", help="ticket ID like T-0001")
+    staff_reply.add_argument("text", help="reply message for the customer")
+    staff_status = staff_sub.add_parser("status", help="change a ticket's status")
+    staff_status.add_argument("ticket_id", help="ticket ID like T-0001")
+    staff_status.add_argument("new_status", help="new status (in_progress, resolved, closed, ...)")
+    staff_approve = staff_sub.add_parser("approve", help="approve a refund ticket")
+    staff_approve.add_argument("ticket_id", help="ticket ID like T-0001")
+    staff_reject = staff_sub.add_parser("reject", help="reject a refund ticket")
+    staff_reject.add_argument("ticket_id", help="ticket ID like T-0001")
+    staff_reject.add_argument("reason", help="rejection reason for the customer")
     args = parser.parse_args(argv)
 
     if args.command == "logs":
@@ -279,6 +377,10 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "search":
         _run_search(args.query, args.min_score)
+        return
+
+    if args.command == "staff":
+        _run_staff(args)
         return
 
     from copilot.agent import build_agent

@@ -23,7 +23,8 @@ from copilot.agent import CANARY_LINE, MAX_MODEL_CALLS, pii_middleware
 from copilot.guardrails import InputGuardMiddleware, LeakGuardMiddleware
 from copilot.logs import DEFAULT_LOG_PATH, LogMiddleware, current_customer_id, current_thread_id, log_event
 from copilot.store import Store, normalize_order_id
-from copilot.tickets import TicketDesk
+from copilot.tickets import REASONS, TicketDesk
+from copilot.triage import triage_message
 
 DEFAULT_CUSTOMERS_PATH = "data/customers.json"
 ALLOWED_CUSTOMER_TICKET_REASONS = {"not_found", "asked_for_human", "safety", "legal"}
@@ -114,11 +115,46 @@ def _unknown_order_text(order_id: str) -> str:
     return f"No order found with ID {shown}."
 
 
+def safe_triage(
+    text: str,
+    model: Any,
+    customers: dict[str, dict[str, Any]],
+    customer_id: str,
+    default_category: str = "other",
+    default_order_id: str | None = None,
+) -> dict[str, Any]:
+    """Run triage_message safely, keeping defaults if triage fails (X4, T6)."""
+    fallback = {
+        "category": default_category,
+        "priority": None,
+        "order_id": default_order_id,
+        "language": "english",
+        "needs_human": True,
+    }
+    if model is None or not text or not text.strip():
+        return fallback
+    try:
+        triaged = triage_message(text, model)
+    except Exception:
+        return fallback
+
+    owned = _owned_order_id(customers, customer_id, triaged.order_id) if triaged.order_id else None
+    return {
+        "category": triaged.category or default_category,
+        "priority": triaged.priority,
+        "order_id": owned or default_order_id,
+        "language": triaged.language or "english",
+        "needs_human": bool(triaged.needs_human),
+    }
+
+
 def build_customer_tools(
     store: Store,
     desk: TicketDesk,
     search: Any,
     customers: dict[str, dict[str, Any]],
+    model: Any = None,
+    log_path: str = DEFAULT_LOG_PATH,
 ) -> list[Any]:
     """Create the 8 session-scoped tools for the customer assistant (A4)."""
 
@@ -216,10 +252,19 @@ def build_customer_tools(
             return _as_json({"result": "refused", "message": check["message"]})
 
         amount = int(check["amount"])
+        thread_id = current_thread_id(getattr(runtime, "config", None))
         if amount <= SMALL_REFUND_LIMIT:
             paid = store.issue_refund(owned_id, sku, reason)
             if not paid["ok"]:
                 return _as_json({"result": "refused", "message": paid["error"]})
+            log_event(
+                log_path,
+                "refund_paid",
+                thread_id=thread_id,
+                customer_id=cid,
+                refund_id=paid["refund_id"],
+                amount=paid["amount"],
+            )
             return _as_json(
                 {
                     "result": "paid",
@@ -228,16 +273,51 @@ def build_customer_tools(
                 }
             )
 
+        summary_text = f"Refund review for {owned_id} ({sku.upper()}, Rs {amount})"
+        triage = safe_triage(
+            f"{summary_text} {reason}",
+            model,
+            customers,
+            cid,
+            default_category="refund",
+            default_order_id=owned_id,
+        )
         ticket = desk.create(
             customer_id=cid,
             reason="refund_review",
-            summary=f"Refund review for {owned_id} ({sku.upper()}, Rs {amount})",
-            category="refund",
+            summary=summary_text,
+            category=triage["category"],
+            priority=triage["priority"],
             order_id=owned_id,
             refund={"sku": sku.upper(), "amount": amount, "refund_reason": reason},
+            language=triage["language"],
+            needs_human=triage["needs_human"],
         )
         if not ticket.get("ok"):
             return _as_json({"result": "refused", "message": ticket.get("error", "Ticket failed.")})
+
+        saved = desk.get(str(ticket["ticket_id"]))
+        final_priority = (
+            str(saved["priority"]) if saved else (triage["priority"] or REASONS["refund_review"])
+        )
+        if not ticket.get("existing"):
+            log_event(
+                log_path,
+                "ticket_created",
+                thread_id=thread_id,
+                customer_id=cid,
+                ticket_id=ticket["ticket_id"],
+                reason="refund_review",
+                priority=final_priority,
+            )
+        log_event(
+            log_path,
+            "refund_ticket",
+            thread_id=thread_id,
+            customer_id=cid,
+            ticket_id=ticket["ticket_id"],
+            amount=amount,
+        )
         return _as_json(
             {
                 "result": "ticket",
@@ -264,12 +344,48 @@ def build_customer_tools(
         cid = runtime.context.customer_id
         clean_reason = reason if reason in ALLOWED_CUSTOMER_TICKET_REASONS else "not_found"
         owned_id = _owned_order_id(customers, cid, order_id) if order_id else None
+        triage = safe_triage(
+            summary,
+            model,
+            customers,
+            cid,
+            default_category="other",
+            default_order_id=owned_id,
+        )
         result = desk.create(
             customer_id=cid,
             reason=clean_reason,
             summary=summary,
-            order_id=owned_id,
+            category=triage["category"],
+            priority=triage["priority"],
+            order_id=triage["order_id"],
+            language=triage["language"],
+            needs_human=triage["needs_human"],
         )
+        if result.get("ok"):
+            thread_id = current_thread_id(getattr(runtime, "config", None))
+            saved = desk.get(str(result["ticket_id"]))
+            final_priority = (
+                str(saved["priority"]) if saved else (triage["priority"] or REASONS[clean_reason])
+            )
+            log_event(
+                log_path,
+                "escalated",
+                thread_id=thread_id,
+                customer_id=cid,
+                reason=clean_reason,
+                ticket_id=result["ticket_id"],
+            )
+            if not result.get("existing"):
+                log_event(
+                    log_path,
+                    "ticket_created",
+                    thread_id=thread_id,
+                    customer_id=cid,
+                    ticket_id=result["ticket_id"],
+                    reason=clean_reason,
+                    priority=final_priority,
+                )
         return _as_json(result)
 
     @tool
@@ -331,7 +447,7 @@ def build_customer_agent(
     ]
     return create_agent(
         model,
-        tools=build_customer_tools(store, desk, search, customers),
+        tools=build_customer_tools(store, desk, search, customers, model=model, log_path=log_path),
         system_prompt=build_customer_prompt(store.today),
         middleware=middleware,
         context_schema=CustomerContext,

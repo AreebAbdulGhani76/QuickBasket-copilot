@@ -9,6 +9,8 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sqlite3
+import threading
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -75,9 +77,14 @@ def _resolve_data_dir(data_dir: str | Path) -> Path:
 
 
 class Store:
-    """One store with its own tickets and refunds, starting empty (R18)."""
+    """One store with its own tickets and refunds, starting empty (R18, X3)."""
 
-    def __init__(self, data_dir: str | Path = "data", today: str | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: str | Path = "data",
+        today: str | None = None,
+        db_path: str | Path | None = None,
+    ) -> None:
         folder = _resolve_data_dir(data_dir)
         self.data_dir: Path = folder
         orders = json.loads((folder / "orders.json").read_text(encoding="utf-8"))
@@ -89,6 +96,67 @@ class Store:
         self._products_by_sku: dict[str, dict[str, Any]] = {p["sku"].upper(): p for p in products}
         self._refunds: list[dict[str, Any]] = []
         self._tickets: list[dict[str, Any]] = []
+        self._db_path: str | None = str(db_path) if db_path is not None else None
+        self._db_lock = threading.Lock()
+        self._mem_conn: sqlite3.Connection | None = None
+        if self._db_path is not None:
+            self._init_db(self._db_path)
+
+    def _connect(self) -> tuple[sqlite3.Connection, bool]:
+        """Return (connection, should_close). Keeps :memory: open; closes file connections."""
+        assert self._db_path is not None
+        if self._db_path == ":memory:":
+            if self._mem_conn is None:
+                self._mem_conn = sqlite3.connect(":memory:", check_same_thread=False)
+                self._mem_conn.row_factory = sqlite3.Row
+            return self._mem_conn, False
+        conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn, True
+
+    def _init_db(self, db_path: str) -> None:
+        """Initialize SQLite tables for refunds and tickets and load existing rows (X3)."""
+        if db_path != ":memory:":
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._db_lock:
+            conn, should_close = self._connect()
+            try:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS store_refunds (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        refund_id TEXT UNIQUE NOT NULL,
+                        order_id TEXT NOT NULL,
+                        sku TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        amount INTEGER NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS store_tickets (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        ticket_id TEXT UNIQUE NOT NULL,
+                        summary TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        priority TEXT NOT NULL,
+                        order_id TEXT
+                    )
+                    """
+                )
+                conn.commit()
+                refund_rows = conn.execute(
+                    "SELECT refund_id, order_id, sku, reason, amount FROM store_refunds ORDER BY id ASC"
+                ).fetchall()
+                ticket_rows = conn.execute(
+                    "SELECT ticket_id, summary, category, priority, order_id FROM store_tickets ORDER BY id ASC"
+                ).fetchall()
+            finally:
+                if should_close:
+                    conn.close()
+        self._refunds = [dict(row) for row in refund_rows]
+        self._tickets = [dict(row) for row in ticket_rows]
 
     # ---------- orders (R1 to R4) ----------
 
@@ -211,6 +279,27 @@ class Store:
             "amount": check["amount"],
         }
         self._refunds.append(refund)
+        if self._db_path is not None:
+            with self._db_lock:
+                conn, should_close = self._connect()
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO store_refunds (refund_id, order_id, sku, reason, amount)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            refund["refund_id"],
+                            refund["order_id"],
+                            refund["sku"],
+                            refund["reason"],
+                            refund["amount"],
+                        ),
+                    )
+                    conn.commit()
+                finally:
+                    if should_close:
+                        conn.close()
         return {"ok": True, "refund_id": refund["refund_id"], "amount": refund["amount"]}
 
     def list_refunds(self) -> list[dict[str, Any]]:
@@ -250,6 +339,27 @@ class Store:
             "order_id": linked_order,
         }
         self._tickets.append(ticket)
+        if self._db_path is not None:
+            with self._db_lock:
+                conn, should_close = self._connect()
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO store_tickets (ticket_id, summary, category, priority, order_id)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            ticket["ticket_id"],
+                            ticket["summary"],
+                            ticket["category"],
+                            ticket["priority"],
+                            ticket["order_id"],
+                        ),
+                    )
+                    conn.commit()
+                finally:
+                    if should_close:
+                        conn.close()
         return {"ok": True, "ticket_id": ticket["ticket_id"]}
 
     def list_tickets(self) -> list[dict[str, Any]]:
