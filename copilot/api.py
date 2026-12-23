@@ -40,6 +40,7 @@ SORRY_REPLY = (
 )
 TEAM_SLA_TEXT = "Our team replies within 24 hours."
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+DEFAULT_PORT = 3000
 DEFAULT_MAX_MESSAGES_PER_10_MIN = 20
 WINDOW_SECONDS = 600.0
 MAX_WRONG_LOGINS = 5
@@ -374,3 +375,18 @@ def create_app(
         }
 
     return app
+
+
+def main() -> None:
+    """Run the FastAPI server (defaults to port 3000 locally, or $PORT in cloud)."""
+    import uvicorn
+
+    raw_port = os.environ.get("PORT", "").strip()
+    port = int(raw_port) if raw_port else DEFAULT_PORT
+    default_host = "0.0.0.0" if raw_port else "127.0.0.1"
+    host = os.environ.get("HOST", "").strip() or default_host
+    uvicorn.run("copilot.api:create_app", factory=True, host=host, port=port)
+
+
+if __name__ == "__main__":
+    main()

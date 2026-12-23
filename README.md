@@ -41,9 +41,10 @@ In staff chat, every refund pauses and asks staff to `approve` or `reject` (with
 ```powershell
 uv run python -m copilot.config rag          # check embeddings + Pinecone index
 uv run python -m copilot.cli rebuild-index   # chunk and index data/help/ into Pinecone
-uv run python -m uvicorn copilot.api:create_app --factory --reload
+uv run python -m copilot.api                 # starts web chat + API on port 3000
 ```
-Open `http://127.0.0.1:8000/` for the customer web chat (or `http://127.0.0.1:8000/docs` for API docs).
+Open `http://localhost:3000/` for the customer web chat (or `http://localhost:3000/docs` for API docs).
+*(With `uvicorn` reload during development: `uv run python -m uvicorn copilot.api:create_app --factory --port 3000 --reload`.)*
 
 Manage escalated and refund-review tickets from the terminal:
 ```powershell
