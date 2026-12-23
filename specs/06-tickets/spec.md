@@ -1,7 +1,7 @@
 # Spec: Tickets, handover, triage, and staff desk
 
 - Feature: 06 Tickets, handover and staff desk (rules T1 to T13, X2 to X4)
-- Status: Checked
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
