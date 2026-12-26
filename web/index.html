@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickBasket Support</title>
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <div class="page-bg">
+    <main class="app-shell">
+      <section id="login-view" class="card login-card" aria-labelledby="login-heading">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">QB</span>
+          <div>
+            <h1 id="login-heading">QuickBasket Support</h1>
+            <p class="brand-tagline">Karachi grocery &amp; home help center</p>
+          </div>
+        </div>
+        <p class="subtitle">Sign in with your customer ID and the last 4 digits of your phone number.</p>
+        <form id="login-form" class="login-form">
+          <div class="field">
+            <label for="customer-id">Customer ID</label>
+            <input
+              id="customer-id"
+              name="customer_id"
+              type="text"
+              placeholder="C-101"
+              autocomplete="username"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="last4">Last 4 phone digits</label>
+            <input
+              id="last4"
+              name="last4"
+              type="password"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="4567"
+              required
+            />
+          </div>
+          <p id="login-error" class="error-banner" role="alert" hidden></p>
+          <button id="login-btn" class="btn btn-primary btn-block" type="submit">Sign in</button>
+        </form>
+      </section>
+
+      <section id="app-view" class="app-panel" hidden>
+        <header class="topbar">
+          <div class="topbar-brand">
+            <span class="brand-mark brand-mark-sm" aria-hidden="true">QB</span>
+            <div class="user-meta">
+              <strong>QuickBasket Support</strong>
+              <span id="customer-badge" class="customer-badge"></span>
+            </div>
+          </div>
+          <nav class="topbar-actions" aria-label="Customer actions">
+            <button id="my-tickets-btn" class="btn btn-ghost" type="button">My tickets</button>
+            <button id="new-chat-btn" class="btn btn-ghost" type="button">New chat</button>
+            <button id="logout-btn" class="btn btn-outline" type="button">Log out</button>
+          </nav>
+        </header>
+
+        <section id="chat-view" class="chat-view" aria-label="Customer chat">
+          <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+          <div id="typing-indicator" class="typing-indicator" role="status" hidden>
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+            <span class="typing-dot"></span>
+            <span class="typing-label">typing…</span>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="quick-actions">
+              <button id="talk-human-btn" class="btn btn-secondary btn-sm" type="button">
+                Talk to a person
+              </button>
+            </div>
+            <form id="chat-form" class="chat-form">
+              <label class="sr-only" for="message-input">Message</label>
+              <input
+                id="message-input"
+                name="message"
+                type="text"
+                placeholder="Ask about orders, delivery, or refunds…"
+                autocomplete="off"
+              />
+              <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
+            </form>
+          </div>
+        </section>
+
+        <section id="tickets-view" class="tickets-view" aria-label="My tickets" hidden>
+          <div class="tickets-header">
+            <div>
+              <h2>My tickets</h2>
+              <p class="tickets-subtitle">Your support requests and replies from our team.</p>
+            </div>
+            <div class="tickets-header-actions">
+              <button id="refresh-tickets-btn" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+              <button id="back-chat-btn" class="btn btn-primary btn-sm" type="button">Back to chat</button>
+            </div>
+          </div>
+          <p id="tickets-error" class="error-banner" role="alert" hidden></p>
+          <div id="tickets-list" class="tickets-list"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script src="/web/app.js"></script>
+</body>
+</html>

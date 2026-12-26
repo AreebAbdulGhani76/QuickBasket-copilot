@@ -45,12 +45,32 @@ def _count_block(
     log_path: str,
     thread_id: str | None,
     customer_id: str | None = None,
+    desk: Any = None,
 ) -> dict[str, Any]:
     """Count one more block in this chat; on the 3rd, make one high-priority ticket (G4)."""
     count = int(state.get("blocked_count", 0)) + 1
     update: dict[str, Any] = {"blocked_count": count}
     if count >= STRIKES_BEFORE_FLAG and not state.get("flagged", False):
-        ticket = store.create_ticket(FLAG_SUMMARY, "other", "high")
+        if desk is not None and customer_id:
+            ticket = desk.create(
+                customer_id=customer_id,
+                reason="chat_flagged",
+                summary=FLAG_SUMMARY,
+                category="other",
+                priority="high",
+            )
+            if ticket.get("ok") and not ticket.get("existing"):
+                log_event(
+                    log_path,
+                    "ticket_created",
+                    thread_id=thread_id,
+                    customer_id=customer_id,
+                    ticket_id=ticket.get("ticket_id"),
+                    reason="chat_flagged",
+                    priority="high",
+                )
+        else:
+            ticket = store.create_ticket(FLAG_SUMMARY, "other", "high")
         log_event(
             log_path,
             "chat_flagged",
@@ -68,10 +88,11 @@ class InputGuardMiddleware(AgentMiddleware):
 
     state_schema = GuardState
 
-    def __init__(self, store: Store, log_path: str) -> None:
+    def __init__(self, store: Store, log_path: str, desk: Any = None) -> None:
         super().__init__()
         self.store = store
         self.log_path = log_path
+        self.desk = desk
 
     @hook_config(can_jump_to=["end"])
     def before_agent(self, state: dict[str, Any], runtime: Any) -> dict[str, Any] | None:
@@ -94,7 +115,9 @@ class InputGuardMiddleware(AgentMiddleware):
             text=last.text,
         )
         update = {"messages": [AIMessage(content=BLOCKED_REPLY)], "jump_to": "end"}
-        update.update(_count_block(state, self.store, self.log_path, thread_id, customer_id))
+        update.update(
+            _count_block(state, self.store, self.log_path, thread_id, customer_id, desk=self.desk)
+        )
         return update
 
     def after_agent(self, state: dict[str, Any], runtime: Any) -> dict[str, Any] | None:
@@ -110,10 +133,11 @@ class LeakGuardMiddleware(AgentMiddleware):
 
     state_schema = GuardState
 
-    def __init__(self, store: Store, log_path: str) -> None:
+    def __init__(self, store: Store, log_path: str, desk: Any = None) -> None:
         super().__init__()
         self.store = store
         self.log_path = log_path
+        self.desk = desk
 
     @hook_config(can_jump_to=["end"])
     def after_model(self, state: dict[str, Any], runtime: Any) -> dict[str, Any] | None:
@@ -138,5 +162,7 @@ class LeakGuardMiddleware(AgentMiddleware):
             update={"content": BLOCKED_REPLY, "tool_calls": [], "invalid_tool_calls": []}
         )
         update: dict[str, Any] = {"messages": [replaced], "jump_to": "end"}
-        update.update(_count_block(state, self.store, self.log_path, thread_id, customer_id))
+        update.update(
+            _count_block(state, self.store, self.log_path, thread_id, customer_id, desk=self.desk)
+        )
         return update
