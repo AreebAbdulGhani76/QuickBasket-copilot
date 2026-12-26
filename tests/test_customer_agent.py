@@ -210,30 +210,50 @@ def test_A5a_answers_from_search_help_with_source_or_offers_ticket_on_not_found(
 
 
 def test_A6a_chat_memory_isolated_by_customer_and_chat_id(tmp_path: Path) -> None:
-    model = ScriptedChatModel(
+    client, model, _, _ = _make_client(
+        tmp_path,
         responses=[
             "Hi Ayesha!",
             "You asked about milk in chat-1.",
             "Fresh chat-2 started.",
             "Hi Hina, fresh C-105 chat-1.",
-        ]
+        ],
     )
-    store = Store(data_dir=str(DATA_DIR), today=TODAY)
-    desk = TicketDesk(":memory:")
-    customers = load_customers(str(DATA_DIR / "customers.json"))
-    agent = build_customer_agent(
-        model,
-        store,
-        desk,
-        _make_search(),
-        customers,
-        log_path=str(tmp_path / "mem.jsonl"),
-    )
+    ayesha_headers = {"Authorization": f"Bearer {_login(client, 'C-101', '4567')['token']}"}
+    hina_headers = {"Authorization": f"Bearer {_login(client, 'C-105', '9011')['token']}"}
 
-    chat_once(agent, "C-101", "chat-1", "My milk was spoiled")
-    chat_once(agent, "C-101", "chat-1", "What did I ask earlier?")
-    chat_once(agent, "C-101", "chat-2", "Hello in chat-2")
-    chat_once(agent, "C-105", "chat-1", "Hello from Hina")
+    assert (
+        client.post(
+            "/api/chat",
+            headers=ayesha_headers,
+            json={"chat_id": "chat-1", "message": "My milk was spoiled"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/chat",
+            headers=ayesha_headers,
+            json={"chat_id": "chat-1", "message": "What did I ask earlier?"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/chat",
+            headers=ayesha_headers,
+            json={"chat_id": "chat-2", "message": "Hello in chat-2"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/chat",
+            headers=hina_headers,
+            json={"chat_id": "chat-1", "message": "Hello from Hina"},
+        ).status_code
+        == 200
+    )
 
     # Turn 2 of C-101:chat-1 remembers turn 1.
     assert any("My milk was spoiled" in str(m.content) for m in model.calls[1])
@@ -351,6 +371,30 @@ def test_A9a_chat_reply_includes_sources_and_ticket_for_that_turn(tmp_path: Path
     assert body2["ticket"] == {"ticket_id": "T-0001", "status": "open"}
     assert "T-0001" in body2["reply"]
     assert "Our team replies within 24 hours." in body2["reply"]
+
+
+def test_A9b_pre_agent_handover_creates_ticket_and_appends_footer(tmp_path: Path) -> None:
+    client, _, desk, _ = _make_client(
+        tmp_path,
+        responses=["I am connecting you to a team member."],
+    )
+    headers = {"Authorization": f"Bearer {_login(client, 'C-103', '6789')['token']}"}
+
+    res = client.post(
+        "/api/chat",
+        headers=headers,
+        json={"chat_id": "c1", "message": "I want to talk to a real person"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ticket"] == {"ticket_id": "T-0001", "status": "open"}
+    assert "T-0001" in body["reply"]
+    assert "Our team replies within 24 hours." in body["reply"]
+
+    tickets = client.get("/api/tickets", headers=headers).json()["tickets"]
+    assert len(tickets) == 1
+    assert tickets[0]["ticket_id"] == "T-0001"
+    assert desk.get("T-0001")["reason"] == "asked_for_human"
 
 
 def test_A10a_missing_or_bad_token_returns_401_and_cors_uses_frontend_origin(

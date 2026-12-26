@@ -74,6 +74,7 @@ All tests live in `tests/test_customer_agent.py`, run offline with `FakeChatMode
 | `test_A7a_other_customers_order_matches_unknown_order_reply` | A7-a | `tests/test_customer_agent.py` |
 | `test_A8a_all_5_api_endpoints_return_expected_shapes` | A8-a | `tests/test_customer_agent.py` |
 | `test_A9a_chat_reply_includes_sources_and_ticket_for_that_turn` | A9-a | `tests/test_customer_agent.py` |
+| `test_A9b_pre_agent_handover_creates_ticket_and_appends_footer` | A9-a (pre-agent handover) | `tests/test_customer_agent.py` |
 | `test_A10a_missing_or_bad_token_returns_401_and_cors_uses_frontend_origin` | A10-a | `tests/test_customer_agent.py` |
 | `test_A11a_broken_tool_or_search_returns_apology_without_crashing` | A11-a | `tests/test_customer_agent.py` |
 | `test_A12a_logs_include_customer_id_mask_pii_and_omit_tokens` | A12-a | `tests/test_customer_agent.py` |
